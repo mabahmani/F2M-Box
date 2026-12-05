@@ -113,7 +113,13 @@ import androidx.tv.material3.Text
 import com.mab.f2mbox.R
 import com.mab.f2mbox.ui.player.ActivationSeekHold
 import com.mab.f2mbox.ui.player.DpadHorizontalSeekHold
+import com.mab.f2mbox.data.PlaybackProgress
+import com.mab.f2mbox.ui.player.LocalPlaybackProgressStore
+import com.mab.f2mbox.ui.player.LocalPlaybackResumeStrings
+import com.mab.f2mbox.ui.player.PlaybackResumeMinPositionMs
+import com.mab.f2mbox.ui.player.PlaybackResumePrompt
 import com.mab.f2mbox.ui.player.dpadSeekDeltaForHold
+import com.mab.f2mbox.ui.player.shouldOfferResume
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import java.util.Locale
@@ -166,9 +172,52 @@ private const val UnknownDurationLabel = "--:--"
 fun PlayerScreen(
     url: String,
     title: String,
+    contentKey: String,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val progressStore = LocalPlaybackProgressStore.current
+    val resumeStrings = LocalPlaybackResumeStrings.current
+    var startPositionMs by remember(url) { mutableStateOf<Long?>(null) }
+    var showResumePrompt by remember(url) { mutableStateOf(false) }
+    var savedForPrompt by remember(url) { mutableStateOf<PlaybackProgress?>(null) }
+
+    LaunchedEffect(contentKey) {
+        val saved = progressStore.load(contentKey)
+        if (saved != null && shouldOfferResume(saved)) {
+            savedForPrompt = saved
+            showResumePrompt = true
+        } else {
+            startPositionMs = 0L
+        }
+    }
+
+    if (showResumePrompt && savedForPrompt != null) {
+        PlaybackResumePrompt(
+            savedPositionMs = savedForPrompt!!.positionMs,
+            strings = resumeStrings,
+            onContinue = {
+                startPositionMs = savedForPrompt!!.positionMs
+                showResumePrompt = false
+            },
+            onStartOver = {
+                progressStore.clear(contentKey)
+                startPositionMs = 0L
+                showResumePrompt = false
+            },
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (startPositionMs == null) {
+        Box(
+            modifier = modifier.fillMaxSize().background(Color.Black),
+        )
+        return
+    }
+
+    val initialPositionMs = startPositionMs!!
     val context = LocalContext.current
 
     // Decoder fallback: if the device's preferred (hardware) HEVC or other
@@ -177,7 +226,7 @@ fun PlayerScreen(
         DefaultRenderersFactory(context).setEnableDecoderFallback(true)
     }
 
-    val player = remember(url) {
+    val player = remember(url, initialPositionMs) {
         ExoPlayer.Builder(context, renderersFactory).build().apply {
             // Prefer Persian audio whenever the file carries it; otherwise
             // ExoPlayer's default rules decide (container default flag,
@@ -187,6 +236,7 @@ fun PlayerScreen(
                 .build()
             setMediaItem(MediaItem.fromUri(url))
             prepare()
+            if (initialPositionMs > 0) seekTo(initialPositionMs)
             playWhenReady = true
         }
     }
@@ -260,6 +310,29 @@ fun PlayerScreen(
             isEnded = player.playbackState == Player.STATE_ENDED
             delay(PositionPollMs)
         }
+    }
+
+    val persistPlaybackProgress: () -> Unit = {
+        when {
+            isEnded -> progressStore.clear(contentKey)
+            positionMs >= PlaybackResumeMinPositionMs ->
+                progressStore.save(
+                    PlaybackProgress(
+                        contentKey = contentKey,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                    ),
+                )
+        }
+    }
+
+    DisposableEffect(contentKey) {
+        onDispose { persistPlaybackProgress() }
+    }
+
+    val leavePlayer: () -> Unit = {
+        persistPlaybackProgress()
+        onNavigateBack()
     }
 
     // Pause when the activity goes to the background so audio doesn't leak.
@@ -444,7 +517,7 @@ fun PlayerScreen(
                 audioMenuVisible = false
             }
             controlsVisible -> controlsVisible = false
-            else -> onNavigateBack()
+            else -> leavePlayer()
         }
     }
 
@@ -637,7 +710,7 @@ fun PlayerScreen(
                     interaction++
                 },
                 onInteraction = { interaction++ },
-                onBack = onNavigateBack,
+                onBack = leavePlayer,
                 playPauseFocus = playPauseFocus,
                 speedButtonFocus = speedButtonFocus,
                 subtitleButtonFocus = subtitleButtonFocus,

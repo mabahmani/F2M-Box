@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -14,6 +15,8 @@ import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.ui.unit.dp
 import com.mab.f2mbox.desktop.platform.LocalWindowFullscreen
 import com.mab.f2mbox.desktop.platform.rememberAppIconPainter
+import com.mab.f2mbox.desktop.platform.DesktopPlaybackProgressStorage
+import com.mab.f2mbox.desktop.platform.defaultAppSupportDir
 import com.mab.f2mbox.desktop.platform.desktopStores
 import com.mab.f2mbox.desktop.platform.rememberWindowFullscreen
 import com.mab.f2mbox.desktop.platform.subtitleStyleStore
@@ -30,6 +33,8 @@ import com.mab.f2mbox.ui.home.LocalHomeStrings
 import com.mab.f2mbox.ui.common.LocalWatchedWriter
 import com.mab.f2mbox.ui.common.WatchedWriter
 import com.mab.f2mbox.navigation.LocalPlayerRouteContent
+import com.mab.f2mbox.ui.player.LocalPlaybackProgressStore
+import com.mab.f2mbox.ui.player.PlaybackProgressStore
 import com.mab.f2mbox.ui.detail.LocalDetailStrings
 import com.mab.f2mbox.desktop.ui.navigation.desktopPlayerRouteContent
 import com.mab.f2mbox.desktop.strings.desktopDetailStrings
@@ -70,6 +75,7 @@ fun main() {
     // libvlc's default subtitle font.
     VazirFonts.registeredFamily()
     val (keyValueStore, watchedStorage) = desktopStores()
+    val appSupportDir = defaultAppSupportDir()
     val subtitleStyles = subtitleStyleStore()
     // KeyValueStorage adapts the string-map store to the resolver's
     // Storage contract, exactly like MainActivity does on Android.
@@ -107,6 +113,11 @@ fun main() {
                             LocalDetailStrings provides desktopDetailStrings(),
                             LocalWatchedWriter provides WatchedWriter { item ->
                                 WatchedHistory.save(watchedStorage, item)
+                            },
+                            LocalPlaybackProgressStore provides remember {
+                                PlaybackProgressStore(
+                                    DesktopPlaybackProgressStorage(appSupportDir.resolve("playback.json")),
+                                )
                             },
                             LocalPlayerRouteContent provides desktopPlayerRouteContent(),
                         ) {

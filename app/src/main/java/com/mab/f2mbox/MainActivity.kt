@@ -35,6 +35,7 @@ import com.mab.f2mbox.scraper.SharedPreferencesStore
 import com.mab.f2mbox.navigation.F2mAppHost
 import com.mab.f2mbox.navigation.F2mConnectedRoutes
 import com.mab.f2mbox.navigation.LocalPlayerRouteContent
+import com.mab.f2mbox.data.PlaybackProgressManager
 import com.mab.f2mbox.data.WatchedManager
 import com.mab.f2mbox.ui.common.LocalUsesTouchInput
 import com.mab.f2mbox.ui.common.resolveUsesTouchInput
@@ -48,6 +49,7 @@ import com.mab.f2mbox.ui.common.LocalWatchedWriter
 import com.mab.f2mbox.ui.common.WatchedWriter
 import com.mab.f2mbox.ui.detail.LocalDetailStrings
 import com.mab.f2mbox.ui.logs.LocalSessionCrashStore
+import com.mab.f2mbox.ui.player.LocalPlaybackProgressStore
 import com.mab.f2mbox.ui.logs.LogsScreen
 import com.mab.f2mbox.ui.logs.androidSessionCrashStore
 import com.mab.f2mbox.ui.navigation.tvPlayerRouteContent
@@ -157,12 +159,14 @@ private fun ConnectGate(scraper: F2MScraper) {
         WatchedWriter { item -> WatchedManager.save(context, item) }
     }
     val crashStore = remember(context) { androidSessionCrashStore(context) }
+    val playbackProgressStore = remember(context) { PlaybackProgressManager.store(context) }
     CompositionLocalProvider(
         LocalHomeStrings provides homeStrings,
         LocalDetailStrings provides detailStrings,
         LocalWatchedItems provides watchedReader,
         LocalWatchedWriter provides watchedWriter,
         LocalSessionCrashStore provides crashStore,
+        LocalPlaybackProgressStore provides playbackProgressStore,
         LocalPlayerRouteContent provides tvPlayerRouteContent(),
     ) {
     F2mAppHost(

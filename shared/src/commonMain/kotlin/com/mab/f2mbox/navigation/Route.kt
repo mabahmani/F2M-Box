@@ -10,10 +10,15 @@ sealed interface Route {
     /** Results of one search query, rendered like any listing. */
     data class Results(val query: String) : Route
 
-    /** In-app playback of one direct video url, with an optional SRT subtitle URL or path. */
+    /**
+     * In-app playback of one direct video [url], with an optional SRT subtitle
+     * URL or path. [contentKey] is the movie/series detail page id (not the
+     * stream link) used for saved playback position.
+     */
     data class Player(
         val url: String,
         val title: String,
+        val contentKey: String,
         val subtitleUrl: String? = null,
     ) : Route
 
@@ -30,6 +35,6 @@ fun Route.stateKey(): String = when (this) {
     Route.Home -> "home"
     is Route.Scrape -> "scrape:$url"
     is Route.Results -> "results:$query"
-    is Route.Player -> "player:$url"
+    is Route.Player -> "player:$contentKey"
     Route.Logs -> "logs"
 }

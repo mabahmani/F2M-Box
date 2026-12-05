@@ -72,7 +72,7 @@ fun ListScreen(
     pageCache: PageCache,
     onNavigateBack: () -> Unit,
     onOpenUrl: (String) -> Unit = {},
-    onPlay: (url: String, title: String) -> Unit = { _, _ -> },
+    onPlay: (url: String, title: String, contentKey: String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
     registerEsc: ((() -> Unit)?) -> Unit = {},
 ) {

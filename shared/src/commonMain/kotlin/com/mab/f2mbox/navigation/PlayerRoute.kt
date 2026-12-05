@@ -9,6 +9,7 @@ class PlayerRouteContent(
         url: String,
         title: String,
         subtitleUrl: String?,
+        contentKey: String,
         onNavigateBack: () -> Unit,
         registerEsc: ((() -> Unit)?) -> Unit,
     ) -> Unit,

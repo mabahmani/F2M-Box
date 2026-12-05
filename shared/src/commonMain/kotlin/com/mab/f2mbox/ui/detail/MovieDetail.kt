@@ -67,6 +67,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import coil3.compose.AsyncImage
 import com.mab.f2mbox.data.WatchedItem
+import com.mab.f2mbox.data.playbackContentKeyOrStream
+import com.mab.f2mbox.data.playbackDetailPageKey
+import com.mab.f2mbox.data.playbackEpisodeKey
+import com.mab.f2mbox.data.playbackTrailerKey
 import com.mab.f2mbox.ui.common.FocusTracker
 import com.mab.f2mbox.ui.common.RestoreFocusOnEnter
 import com.mab.f2mbox.ui.common.optionalDpadFocus
@@ -127,21 +131,26 @@ fun MovieDetail(
     data: MovieData,
     fetchPage: suspend (pageUrl: String?) -> Result<ScrapeResult>,
     onOpenUrl: (String) -> Unit,
-    onPlay: (url: String, title: String) -> Unit = { _, _ -> },
+    onPlay: (url: String, title: String, contentKey: String) -> Unit = { _, _, _ -> },
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val intro = data.intro ?: return
     val watchedWriter = LocalWatchedWriter.current
-    val handlePlay: (String, String) -> Unit = { playUrl, playTitle ->
+    val detailContentKey = remember(data) { playbackDetailPageKey(data) }
+    val launchPlay: (String, String, String) -> Unit = { playUrl, playTitle, contentKey ->
+        val watchUrl = detailContentKey.ifEmpty { contentKey.ifEmpty { playUrl } }
         watchedWriter.save(
             WatchedItem(
                 title = intro.title ?: data.title ?: playTitle,
-                url = data.url ?: data.canonicalUrl.orEmpty().ifEmpty { playUrl },
+                url = watchUrl,
                 posterUrl = intro.poster?.url,
             ),
         )
-        onPlay(playUrl, playTitle)
+        onPlay(playUrl, playTitle, playbackContentKeyOrStream(contentKey, playUrl))
+    }
+    val handlePlay: (String, String) -> Unit = { playUrl, playTitle ->
+        launchPlay(playUrl, playTitle, detailContentKey)
     }
 
     // Focus-restorable detail screen: restores focus on the back button
@@ -315,7 +324,8 @@ fun MovieDetail(
                         TrailerCard(
                             trailer = it,
                             title = intro.title.orEmpty(),
-                            onPlay = handlePlay
+                            contentKey = playbackTrailerKey(detailContentKey),
+                            onPlay = launchPlay,
                         )
                     }
                 }
@@ -451,7 +461,8 @@ fun MovieDetail(
                         QualityCard(
                             quality = variant.qualities[index],
                             title = intro.title.orEmpty(),
-                            onPlay = handlePlay,
+                            detailContentKey = detailContentKey,
+                            onPlay = launchPlay,
                             playButtonModifier = if (variantIndex == 0 && index == 0) {
                                 Modifier.focusRequester(downloadsFocusRequester)
                             } else {
@@ -531,7 +542,9 @@ fun MovieDetail(
                                     EpisodeCard(
                                         episode = quality.episodes[index],
                                         title = intro.title.orEmpty(),
-                                        onPlay = handlePlay,
+                                        detailContentKey = detailContentKey,
+                                        seasonName = season.name,
+                                        onPlay = launchPlay,
                                         playButtonModifier = if (
                                             seasonIndex == firstExpandedSeasonIndex &&
                                             variantIndex == 0 &&
@@ -997,7 +1010,8 @@ private fun PlayButton(
 private fun QualityCard(
     quality: DownloadQuality,
     title: String,
-    onPlay: (url: String, title: String) -> Unit,
+    detailContentKey: String,
+    onPlay: (streamUrl: String, title: String, contentKey: String) -> Unit,
     playButtonModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
@@ -1040,7 +1054,9 @@ private fun QualityCard(
             link.downloadUrl ?: link.playUrl
         }?.let { url ->
             PlayButton(
-                onClick = { onPlay(url, title) },
+                onClick = {
+                    onPlay(url, title, playbackContentKeyOrStream(detailContentKey, url))
+                },
                 modifier = playButtonModifier.fillMaxWidth()
             )
         }
@@ -1056,7 +1072,9 @@ private fun QualityCard(
 private fun EpisodeCard(
     episode: EpisodeLink,
     title: String,
-    onPlay: (url: String, title: String) -> Unit,
+    detailContentKey: String,
+    seasonName: String?,
+    onPlay: (streamUrl: String, title: String, contentKey: String) -> Unit,
     playButtonModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
@@ -1082,7 +1100,10 @@ private fun EpisodeCard(
         val url = episode.downloadUrl ?: episode.playUrl
         if (url != null) {
             PlayButton(
-                onClick = { onPlay(url, title) },
+                onClick = {
+                    val key = playbackEpisodeKey(detailContentKey, seasonName, episode)
+                    onPlay(url, title, key)
+                },
                 modifier = playButtonModifier.fillMaxWidth()
             )
         }
@@ -1097,7 +1118,8 @@ private fun EpisodeCard(
 private fun TrailerCard(
     trailer: Trailer,
     title: String,
-    onPlay: (url: String, title: String) -> Unit,
+    contentKey: String,
+    onPlay: (streamUrl: String, title: String, contentKey: String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -1125,7 +1147,11 @@ private fun TrailerCard(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            F2mButton(onClick = { trailer.url?.let { onPlay(it, title) } }) {
+            F2mButton(onClick = {
+                trailer.url?.let { stream ->
+                    onPlay(stream, title, playbackContentKeyOrStream(contentKey, stream))
+                }
+            }) {
                 Text(LocalDetailStrings.current.watchTrailer)
             }
         }

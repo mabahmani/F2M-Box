@@ -107,7 +107,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.mab.f2mbox.ui.player.ActivationSeekHold
 import com.mab.f2mbox.ui.player.DpadHorizontalSeekHold
+import com.mab.f2mbox.data.PlaybackProgress
+import com.mab.f2mbox.ui.player.LocalPlaybackProgressStore
+import com.mab.f2mbox.ui.player.LocalPlaybackResumeStrings
+import com.mab.f2mbox.ui.player.PlaybackResumeMinPositionMs
+import com.mab.f2mbox.ui.player.PlaybackResumePrompt
 import com.mab.f2mbox.ui.player.dpadSeekDeltaForHold
+import com.mab.f2mbox.ui.player.shouldOfferResume
 
 /** How long the overlay stays up after the last interaction. */
 private const val ControlsHideDelayMs = 4_000L
@@ -142,6 +148,7 @@ private const val TrackOff = -1
 fun PlayerScreen(
     url: String,
     title: String,
+    contentKey: String,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     subtitleUrl: String? = null,
@@ -160,6 +167,49 @@ fun PlayerScreen(
         )
         return
     }
+
+    val progressStore = LocalPlaybackProgressStore.current
+    val resumeStrings = LocalPlaybackResumeStrings.current
+    var startPositionMs by remember(url) { mutableStateOf<Long?>(null) }
+    var showResumePrompt by remember(url) { mutableStateOf(false) }
+    var savedForPrompt by remember(url) { mutableStateOf<PlaybackProgress?>(null) }
+
+    LaunchedEffect(contentKey) {
+        val saved = progressStore.load(contentKey)
+        if (saved != null && shouldOfferResume(saved)) {
+            savedForPrompt = saved
+            showResumePrompt = true
+        } else {
+            startPositionMs = 0L
+        }
+    }
+
+    if (showResumePrompt && savedForPrompt != null) {
+        PlaybackResumePrompt(
+            savedPositionMs = savedForPrompt!!.positionMs,
+            strings = resumeStrings,
+            onContinue = {
+                startPositionMs = savedForPrompt!!.positionMs
+                showResumePrompt = false
+            },
+            onStartOver = {
+                progressStore.clear(contentKey)
+                startPositionMs = 0L
+                showResumePrompt = false
+            },
+            modifier = modifier,
+        )
+        return
+    }
+
+    if (startPositionMs == null) {
+        Box(
+            modifier = modifier.fillMaxSize().background(Color.Black),
+        )
+        return
+    }
+
+    val initialPositionMs = startPositionMs!!
 
     // Playback snapshot, driven by the engine's events (no polling).
     var positionMs by remember { mutableLongStateOf(0L) }
@@ -194,7 +244,9 @@ fun PlayerScreen(
     var subtitleDraft by remember { mutableStateOf(subtitleStyle) }
     var subtitlePanelVisible by remember { mutableStateOf(false) }
     // Position to resume at when an engine rebuild interrupts playback.
-    var resumeAtMs by remember { mutableLongStateOf(0L) }
+    var resumeAtMs by remember(url, initialPositionMs) {
+        mutableLongStateOf(initialPositionMs)
+    }
     var styleRevision by remember { mutableIntStateOf(0) }
 
     // One persistent AWT host for the libvlc video surface. Tearing down and
@@ -286,6 +338,29 @@ fun PlayerScreen(
 
     val isEnded = durationMs > 0 && positionMs >= durationMs - 1_000
 
+    val persistPlaybackProgress: () -> Unit = {
+        when {
+            isEnded -> progressStore.clear(contentKey)
+            positionMs >= PlaybackResumeMinPositionMs ->
+                progressStore.save(
+                    PlaybackProgress(
+                        contentKey = contentKey,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                    ),
+                )
+        }
+    }
+
+    DisposableEffect(contentKey) {
+        onDispose { persistPlaybackProgress() }
+    }
+
+    val leavePlayer: () -> Unit = {
+        persistPlaybackProgress()
+        onNavigateBack()
+    }
+
     // Layered Back: cancel a menu, then hide the controls, then leave —
     // the desktop port of the Android BackHandler chain. ESC reaches it
     // through the app root's escHandler; Backspace is handled in-screen.
@@ -318,7 +393,7 @@ fun PlayerScreen(
             }
             windowFullscreen?.isFullscreen == true -> windowFullscreen.exit()
             controlsVisible -> controlsVisible = false
-            else -> onNavigateBack()
+            else -> leavePlayer()
         }
     }
     SideEffect { registerEsc(layeredBack) }
@@ -671,7 +746,7 @@ fun PlayerScreen(
                     interaction++
                 },
                 onInteraction = { interaction++ },
-                onBack = onNavigateBack,
+                onBack = leavePlayer,
                 isWindowFullscreen = isWindowFullscreen,
                 onToggleFullscreen = toggleWindowFullscreen,
                 playPauseFocus = playPauseFocus,

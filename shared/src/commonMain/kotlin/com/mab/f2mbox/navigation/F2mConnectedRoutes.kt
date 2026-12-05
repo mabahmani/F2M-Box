@@ -34,7 +34,9 @@ fun F2mConnectedRoutes(
             pageCache = session.pageCache,
             onNavigateBack = session.goBack,
             onOpenUrl = { session.navigate(Route.Scrape(it)) },
-            onPlay = { url, title -> session.navigate(Route.Player(url, title)) },
+            onPlay = { url, title, contentKey ->
+                session.navigate(Route.Player(url = url, title = title, contentKey = contentKey))
+            },
             registerEsc = registerEsc,
         )
         is Route.Results -> ListScreen(
@@ -47,13 +49,16 @@ fun F2mConnectedRoutes(
             pageCache = session.pageCache,
             onNavigateBack = session.goBack,
             onOpenUrl = { session.navigate(Route.Scrape(it)) },
-            onPlay = { url, title -> session.navigate(Route.Player(url, title)) },
+            onPlay = { url, title, contentKey ->
+                session.navigate(Route.Player(url = url, title = title, contentKey = contentKey))
+            },
             registerEsc = registerEsc,
         )
         is Route.Player -> player.content(
             current.url,
             current.title,
             current.subtitleUrl,
+            current.contentKey,
             session.goBack,
             registerEsc,
         )
