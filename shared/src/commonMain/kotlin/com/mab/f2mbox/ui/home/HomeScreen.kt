@@ -42,7 +42,6 @@ import com.mab.f2mbox.ui.common.F2mIconButton
 import com.mab.f2mbox.ui.common.FocusTracker
 import com.mab.f2mbox.ui.common.IntStateSaver
 import com.mab.f2mbox.ui.common.LocalWatchedItems
-import com.mab.f2mbox.ui.common.ScraperLogFeed
 import com.mab.f2mbox.ui.common.continueWatchingSection
 import com.mab.f2mbox.ui.common.LocalUsesTouchInput
 import com.mab.f2mbox.ui.common.RestoreFocusOnEnter
@@ -99,14 +98,11 @@ fun HomeScreen(
     }
 
     when (val current = state) {
-        HomeUiState.Loading -> Column(
+        HomeUiState.Loading -> Box(
             modifier = modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
+            contentAlignment = Alignment.Center,
         ) {
             LoadingDots()
-            Spacer(Modifier.height(16.dp))
-            ScraperLogFeed()
         }
 
         is HomeUiState.Error -> Box(

@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import com.mab.f2mbox.connect.ConnectSplashStrings
 import com.mab.f2mbox.connect.ConnectState
 import com.mab.f2mbox.ui.common.F2mButton
-import com.mab.f2mbox.ui.common.ScraperLogFeed
 import com.mab.f2mbox.ui.common.rememberTvKeyboardGateState
 
 /**
@@ -61,9 +60,8 @@ fun SplashScreen(
 
             when (state) {
                 ConnectState.Connecting -> {
+                    Spacer(Modifier.height(24.dp))
                     LoadingDots()
-                    Spacer(Modifier.height(12.dp))
-                    ScraperLogFeed()
                 }
 
                 is ConnectState.Failed -> CompositionLocalProvider(
