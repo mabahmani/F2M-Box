@@ -105,8 +105,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-
-private const val SeekStepMs = 10_000L
+import com.mab.f2mbox.ui.player.ActivationSeekHold
+import com.mab.f2mbox.ui.player.DpadHorizontalSeekHold
+import com.mab.f2mbox.ui.player.dpadSeekDeltaForHold
 
 /** How long the overlay stays up after the last interaction. */
 private const val ControlsHideDelayMs = 4_000L
@@ -459,6 +460,10 @@ fun PlayerScreen(
             currentEngine?.seekBy(deltaMs)
         }
     }
+    val horizontalSeekHold = remember { DpadHorizontalSeekHold() }
+    LaunchedEffect(controlsVisible) {
+        if (controlsVisible) horizontalSeekHold.reset()
+    }
 
     // The player chrome is LTR: timelines read left-to-right everywhere.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -469,31 +474,40 @@ fun PlayerScreen(
                 .focusRequester(surfaceFocus)
                 .focusable()
                 .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) {
-                        return@onPreviewKeyEvent false
-                    }
+                    val now = System.currentTimeMillis()
                     when (event.key) {
                         // Hidden mode: Left/Right belong to seeking.
                         Key.DirectionLeft -> {
-                            if (!controlsVisible) {
-                                seek(-SeekStepMs)
-                                seekOsdVisible = true
-                                seekOsdNonce++
+                            if (!controlsVisible &&
+                                horizontalSeekHold.handle(-1, event, now, seek)
+                            ) {
+                                if (event.type == KeyEventType.KeyDown) {
+                                    seekOsdVisible = true
+                                    seekOsdNonce++
+                                }
                                 true
                             } else {
                                 false
                             }
                         }
                         Key.DirectionRight -> {
-                            if (!controlsVisible) {
-                                seek(SeekStepMs)
-                                seekOsdVisible = true
-                                seekOsdNonce++
+                            if (!controlsVisible &&
+                                horizontalSeekHold.handle(1, event, now, seek)
+                            ) {
+                                if (event.type == KeyEventType.KeyDown) {
+                                    seekOsdVisible = true
+                                    seekOsdNonce++
+                                }
                                 true
                             } else {
                                 false
                             }
                         }
+                        else -> {
+                            if (event.type != KeyEventType.KeyDown) {
+                                return@onPreviewKeyEvent false
+                            }
+                            when (event.key) {
                         // Hidden mode: Center/Up/Down/Enter/Space open the
                         // controls; visible mode: everything falls through
                         // to the focused control.
@@ -521,6 +535,8 @@ fun PlayerScreen(
                             }
                         }
                         else -> false
+                            }
+                        }
                     }
                 }
                 // Bubble phase: any key the focused control didn't consume
@@ -860,9 +876,10 @@ private fun PlayerControls(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 PlayerButton(
-                    onClick = { onSeek(-SeekStepMs) },
+                    onClick = { onSeek(-dpadSeekDeltaForHold(0)) },
                     description = Strings.playerSkipBack,
                     repeatable = true,
+                    onRepeatableSeek = { holdMs -> onSeek(-dpadSeekDeltaForHold(holdMs)) },
                     enabled = visible
                 ) {
                     Icon(Icons.Default.Replay10, null, tint = Color.White)
@@ -889,9 +906,10 @@ private fun PlayerControls(
                     )
                 }
                 PlayerButton(
-                    onClick = { onSeek(SeekStepMs) },
+                    onClick = { onSeek(dpadSeekDeltaForHold(0)) },
                     description = Strings.playerSkipForward,
                     repeatable = true,
+                    onRepeatableSeek = { holdMs -> onSeek(dpadSeekDeltaForHold(holdMs)) },
                     enabled = visible
                 ) {
                     Icon(Icons.Default.Forward10, null, tint = Color.White)
@@ -975,8 +993,8 @@ private fun PlayerControls(
 }
 
 /**
- * The seek bar. Focusable in the controls mode: Left/Right scrub ±10s per
- * key press (auto-repeat keeps scrubbing), Up/Down fall through so focus
+ * The seek bar. Focusable in the controls mode: Left/Right scrub in 10s
+ * steps that grow while the key is held; Up/Down fall through so focus
  * returns to the transport row, and Center toggles play/pause. Also
  * tap-to-seek for mouse users ([onSeekTo]). Relative scrub uses [onSeek].
  * [enabled] is false while the overlay is hidden so the invisible bar does
@@ -993,6 +1011,7 @@ private fun SeekBar(
     enabled: Boolean = true
 ) {
     val highlight = rememberCardHighlight()
+    val horizontalSeekHold = remember { DpadHorizontalSeekHold() }
     val currentOnSeek by rememberUpdatedState(onSeek)
     val currentOnSeekTo by rememberUpdatedState(onSeekTo)
     val fraction = if (durationMs > 0) {
@@ -1034,19 +1053,18 @@ private fun SeekBar(
                     shape = RoundedCornerShape(8.dp)
                 )
                 .onKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                    val now = System.currentTimeMillis()
                     when (event.key) {
                         Key.DirectionLeft -> {
-                            onSeek(-SeekStepMs)
-                            true
+                            horizontalSeekHold.handle(-1, event, now, currentOnSeek)
                         }
                         Key.DirectionRight -> {
-                            onSeek(SeekStepMs)
-                            true
+                            horizontalSeekHold.handle(1, event, now, currentOnSeek)
                         }
-                        // Center on the focused bar toggles play/pause.
                         Key.DirectionCenter, Key.Enter, Key.Spacebar -> {
-                            onTogglePlayPause()
+                            if (event.type == KeyEventType.KeyDown) {
+                                onTogglePlayPause()
+                            }
                             true
                         }
                         else -> false
@@ -1121,11 +1139,14 @@ private fun PlayerButton(
     focusRequester: FocusRequester? = null,
     emphasized: Boolean = false,
     repeatable: Boolean = false,
+    onRepeatableSeek: ((holdDurationMs: Long) -> Unit)? = null,
     enabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
     var lastActivationAt by remember { mutableLongStateOf(0L) }
+    val activationSeekHold = remember { ActivationSeekHold() }
+    val currentRepeatableSeek by rememberUpdatedState(onRepeatableSeek)
     val localFocus = remember { FocusRequester() }
     val focusTarget = focusRequester ?: localFocus
     val hoverSource = remember { MutableInteractionSource() }
@@ -1159,11 +1180,26 @@ private fun PlayerButton(
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
             .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val activationKey = event.key == Key.DirectionCenter ||
                     event.key == Key.Enter ||
                     event.key == Key.Spacebar
                 if (!activationKey) return@onKeyEvent false
+                if (repeatable && currentRepeatableSeek != null) {
+                    return@onKeyEvent when (event.type) {
+                        KeyEventType.KeyDown -> {
+                            activationSeekHold.onKeyDown(System.currentTimeMillis()) { holdMs ->
+                                currentRepeatableSeek?.invoke(holdMs)
+                            }
+                            true
+                        }
+                        KeyEventType.KeyUp -> {
+                            activationSeekHold.reset()
+                            true
+                        }
+                        else -> false
+                    }
+                }
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 if (!repeatable) {
                     val now = System.currentTimeMillis()
                     if (now - lastActivationAt < 250) return@onKeyEvent true
@@ -1172,11 +1208,15 @@ private fun PlayerButton(
                 onClick()
                 true
             }
-            .pointerInput(enabled, focusTarget) {
+            .pointerInput(enabled, focusTarget, repeatable, currentRepeatableSeek) {
                 if (enabled) {
                     detectTapGestures {
                         focusTarget.requestFocus()
-                        currentOnClick()
+                        if (repeatable && currentRepeatableSeek != null) {
+                            currentRepeatableSeek?.invoke(0L)
+                        } else {
+                            currentOnClick()
+                        }
                     }
                 }
             },
