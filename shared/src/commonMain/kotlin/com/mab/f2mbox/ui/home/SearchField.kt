@@ -17,10 +17,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -28,8 +34,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -73,6 +81,19 @@ fun SearchField(
     // English titles lay out left-to-right inside the same field.
     val localeIsRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
+    var fieldValue by remember { mutableStateOf(TextFieldValue(query)) }
+    LaunchedEffect(query) {
+        if (fieldValue.text != query) {
+            fieldValue = TextFieldValue(query, TextRange(query.length))
+        }
+    }
+    LaunchedEffect(keyboardGate.readOnly) {
+        if (!keyboardGate.readOnly) {
+            val text = fieldValue.text
+            fieldValue = fieldValue.copy(selection = TextRange(text.length))
+        }
+    }
+
     val submit = {
         val trimmed = query.trim()
         if (trimmed.isNotEmpty()) onSubmit(trimmed)
@@ -104,8 +125,11 @@ fun SearchField(
                 }
             }
             OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
+                value = fieldValue,
+                onValueChange = { updated ->
+                    fieldValue = updated
+                    onQueryChange(updated.text)
+                },
                 readOnly = keyboardGate.readOnly,
                 textStyle = TextStyle(
                     textDirection = if (localeIsRtl) {
@@ -117,6 +141,12 @@ fun SearchField(
                 modifier = Modifier
                     .weight(1f)
                     .then(keyboardGate.modifier)
+                    .onFocusChanged { state ->
+                        if (state.isFocused) {
+                            val text = fieldValue.text
+                            fieldValue = fieldValue.copy(selection = TextRange(text.length))
+                        }
+                    }
                     .onPreviewKeyEvent { event ->
                         // Preview phase, so the interception happens before
                         // the field's own key handling: Up/Down leave the
