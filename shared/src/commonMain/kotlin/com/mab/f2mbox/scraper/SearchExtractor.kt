@@ -1,5 +1,8 @@
 package com.mab.f2mbox.scraper
 
+import com.mab.f2mbox.data.remote.ImageRef
+import com.mab.f2mbox.data.remote.ListData
+import com.mab.f2mbox.data.remote.SectionItem
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -101,5 +104,39 @@ object SearchExtractor {
             ?.map { extractItem(it, baseUrlsafe) }
             ?: emptyList()
         return SearchData(query = query, sort = sort, items = items)
+    }
+
+    /** Maps one quick-search hit into a listing [SectionItem], or null when untitled. */
+    fun toSectionItem(item: SearchItem): SectionItem? {
+        val url = item.url?.takeIf { it.isNotBlank() } ?: return null
+        val title = item.title?.takeIf { it.isNotBlank() }
+            ?: item.titleFa?.takeIf { it.isNotBlank() }
+            ?: return null
+        return SectionItem(
+            title = title,
+            url = url,
+            linkTitle = item.titleFa?.takeIf { it.isNotBlank() },
+            poster = item.poster?.url?.let { ImageRef(url = it) },
+            year = item.year,
+            rating = item.rating,
+            statusText = item.statusText,
+            formats = item.formats,
+        )
+    }
+
+    /**
+     * Puts [quickItems] ahead of the HTML listing page and drops duplicates
+     * already present in quick-search (same url/title key as [CardExtractor.dedupByKey]).
+     */
+    fun mergeQuickSearchAhead(listData: ListData, quickItems: List<SectionItem>): ListData {
+        val head = CardExtractor.dedupByKey(quickItems)
+        val seen = head.map { item ->
+            item.url.ifEmpty { item.title }
+        }.filter { it.isNotEmpty() }.toSet()
+        val tail = listData.items.filter { item ->
+            val key = item.url.ifEmpty { item.title }
+            key.isNotEmpty() && key !in seen
+        }
+        return listData.copy(items = head + tail)
     }
 }

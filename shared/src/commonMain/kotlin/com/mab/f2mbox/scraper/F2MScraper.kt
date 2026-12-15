@@ -2,6 +2,8 @@ package com.mab.f2mbox.scraper
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrl
 /**
@@ -273,11 +275,26 @@ class F2MScraper(
      * Searches by scraping the site's WordPress-style results page
      * (`/?s=<query>`), so the payload is a [ListData] with pagination and
      * renders in the listing grid like any other page.
+     *
+     * On the first page only, hits from the [search] quick-search endpoint
+     * are prepended ahead of the HTML results (deduped by url).
      */
     suspend fun searchList(query: String, pages: Int = 1): Result<com.mab.f2mbox.data.remote.ListData> {
         val base = baseUrl().trimEnd('/')
         val searchUrl = "$base/?s=${java.net.URLEncoder.encode(query, "UTF-8")}"
-        return list(searchUrl, pages)
+        if (pages != 1) return list(searchUrl, pages)
+        return coroutineScope {
+            val htmlDeferred = async { list(searchUrl, 1) }
+            val quickDeferred = async { search(query) }
+            htmlDeferred.await().map { listData ->
+                val quick = quickDeferred.await().getOrNull()
+                    ?.items
+                    ?.mapNotNull { SearchExtractor.toSectionItem(it) }
+                    .orEmpty()
+                if (quick.isEmpty()) listData
+                else SearchExtractor.mergeQuickSearchAhead(listData, quick)
+            }
+        }
     }
 
     // ------------------------------------------------------------------
