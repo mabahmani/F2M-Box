@@ -1,6 +1,7 @@
 package com.mab.f2mbox.desktop.player
 
 import com.mab.f2mbox.desktop.platform.VazirFonts
+import com.mab.f2mbox.scraper.ScraperDefaults
 import java.io.File
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.media.TrackType
@@ -326,11 +327,10 @@ class VlcPlayerEngine(
             if (!released && componentSurface.isDisplayable) {
                 javax.swing.SwingUtilities.invokeLater {
                     if (!released) {
-                        if (startPositionMs > 0) {
-                            player.media().play(url, ":start-time=${startPositionMs / 1000}")
-                        } else {
-                            player.media().play(url)
-                        }
+                        val options = vlcHttpOptions(
+                            if (startPositionMs > 0) startPositionMs / 1000 else null,
+                        )
+                        player.media().play(url, options)
                     }
                 }
             } else if (!released) {
@@ -340,6 +340,17 @@ class VlcPlayerEngine(
             isDaemon = true
             start()
         }
+    }
+
+    private fun vlcHttpOptions(startTimeSeconds: Long?): String {
+        val parts = buildList {
+            if (startTimeSeconds != null && startTimeSeconds > 0) {
+                add(":start-time=$startTimeSeconds")
+            }
+            add(":http-user-agent=${ScraperDefaults.DEFAULT_USER_AGENT}")
+            add(":http-referrer=${ScraperDefaults.PLAYBACK_REFERER}")
+        }
+        return parts.joinToString(" ")
     }
 
     fun play() = player.controls().play()

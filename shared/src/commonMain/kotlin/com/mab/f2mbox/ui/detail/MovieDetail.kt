@@ -68,6 +68,7 @@ import androidx.compose.material3.Text
 import coil3.compose.AsyncImage
 import com.mab.f2mbox.data.WatchedItem
 import com.mab.f2mbox.data.playbackContentKeyOrStream
+import com.mab.f2mbox.data.streamUrlForPlayback
 import com.mab.f2mbox.data.playbackDetailPageKey
 import com.mab.f2mbox.data.playbackEpisodeKey
 import com.mab.f2mbox.data.playbackTrailerKey
@@ -1050,9 +1051,7 @@ private fun QualityCard(
         Spacer(modifier = Modifier.weight(1f))
         // One play button per quality: the first link that carries a url
         // wins (prefer the download url, fall back to the online-play url).
-        quality.links.firstNotNullOfOrNull { link ->
-            link.downloadUrl ?: link.playUrl
-        }?.let { url ->
+        quality.links.firstNotNullOfOrNull { it.streamUrlForPlayback() }?.let { url ->
             PlayButton(
                 onClick = {
                     onPlay(url, title, playbackContentKeyOrStream(detailContentKey, url))
@@ -1097,7 +1096,7 @@ private fun EpisodeCard(
         )
         // Keeps the button on the same line in every episode card.
         Spacer(modifier = Modifier.weight(1f))
-        val url = episode.downloadUrl ?: episode.playUrl
+        val url = episode.streamUrlForPlayback()
         if (url != null) {
             PlayButton(
                 onClick = {

@@ -91,6 +91,9 @@ object HtmlUtils {
         DOWNLOAD_CLICK.find(onclick)?.let { return it.groupValues[1] }
         val href = anchor.attr("href")?.trim() ?: ""
         if (href.startsWith("http") && !href.contains("playit=")) return href
+        if (href.startsWith("http")) return null
+        val fromData = anchor.attr("data-copy").ifEmpty { anchor.attr("data-km") }
+        if (fromData.isNotBlank()) return absoluteUrl(anchor.baseUri(), fromData)
         return null
     }
 
