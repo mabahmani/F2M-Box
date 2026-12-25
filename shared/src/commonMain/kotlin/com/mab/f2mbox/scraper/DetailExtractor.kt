@@ -62,6 +62,9 @@ object DetailExtractor {
         if (doc.selectFirst("#downloads .download-season.bg-card.rounded") != null) {
             return "series"
         }
+        if (FdlDownloadExtractor.isFdlSeries(doc)) {
+            return "series"
+        }
         val path = URI(url).path ?: ""
         return if ("/series/" in path) "series" else "movie"
     }
@@ -228,6 +231,10 @@ object DetailExtractor {
 
     /** Port of `_movie_downloads`. */
     fun movieDownloads(doc: Element, baseUrl: String): List<DownloadVariant> {
+        if (FdlDownloadExtractor.usesFdlBox(doc)) {
+            val fromFdl = FdlDownloadExtractor.movieDownloads(doc, baseUrl)
+            if (fromFdl.isNotEmpty()) return fromFdl
+        }
         val root = doc.selectFirst("#downloads") ?: doc
         return root.select(".download-list")
             .filter { it.closest(".download-season") == null }
@@ -340,6 +347,10 @@ object DetailExtractor {
 
     /** Port of `_series_downloads`. */
     fun seriesDownloads(doc: Element, baseUrl: String): List<Season> {
+        if (FdlDownloadExtractor.usesFdlBox(doc)) {
+            val fromFdl = FdlDownloadExtractor.seriesDownloads(doc, baseUrl)
+            if (fromFdl.isNotEmpty()) return fromFdl
+        }
         val root = doc.selectFirst("#downloads") ?: doc
         return root.select(".download-season.bg-card.rounded")
             .map { parseSeriesSeason(it, baseUrl) }

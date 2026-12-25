@@ -11,7 +11,11 @@ import javax.net.ssl.X509TrustManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
+import okhttp3.Cookie
+import okhttp3.CookieJar
 import okhttp3.FormBody
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -38,6 +42,8 @@ class Film2MediaClient(
         put("User-Agent", ScraperDefaults.DEFAULT_USER_AGENT)
         putAll(headers)
     }
+
+    private val sessionCookies: CookieJar = InMemoryCookieJar()
 
     private val http: OkHttpClient = run {
         val trustManager = object : X509TrustManager {
@@ -74,6 +80,7 @@ class Film2MediaClient(
             .readTimeout(ScraperDefaults.READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .sslSocketFactory(sslContext.socketFactory, trustManager)
             .hostnameVerifier { _, _ -> true }
+            .cookieJar(sessionCookies)
             .followRedirects(true)
             .followSslRedirects(true)
             .build()
@@ -98,20 +105,33 @@ class Film2MediaClient(
     suspend fun fetch(url: String, bypassCache: Boolean = false): Pair<String, String> {
         if (!bypassCache) {
             HtmlCache.get(url)?.let { (finalUrl, html) ->
-                ScraperLog.log("fetch: cache hit $url (${html.length} bytes)")
-                return finalUrl to html
+                if (!AnubisBypass.isChallengeHtml(html)) {
+                    ScraperLog.log("fetch: cache hit $url (${html.length} bytes)")
+                    return finalUrl to html
+                }
+                ScraperLog.log("fetch: ignoring cached anubis challenge for $url")
             }
         }
         return send("GET", url, data = null).use { res ->
-            if (!res.isSuccessful) {
-                throw ScrapeException("HTTP ${res.code} for ${res.request.url}")
-            }
             val body = res.readCappedBody()
-            pagesFetched++
             val finalUrl = res.request.url.toString()
-            HtmlCache.put(url, finalUrl, body)
-            ScraperLog.log("fetch: cached $url (${body.length} bytes)")
-            finalUrl to body
+            when {
+                res.isSuccessful && !AnubisBypass.isChallengeHtml(body) -> {
+                    pagesFetched++
+                    HtmlCache.put(url, finalUrl, body)
+                    ScraperLog.log("fetch: cached $url (${body.length} bytes)")
+                    finalUrl to body
+                }
+                AnubisBypass.isChallengeHtml(body) -> {
+                    ScraperLog.log("fetch: anubis challenge on $url (${body.length} bytes)")
+                    val unlocked = AnubisBypass.unlockPage(http, url, body)
+                    pagesFetched++
+                    HtmlCache.put(url, finalUrl, unlocked)
+                    ScraperLog.log("fetch: cached $url after anubis (${unlocked.length} bytes)")
+                    finalUrl to unlocked
+                }
+                else -> throw ScrapeException("HTTP ${res.code} for ${res.request.url}")
+            }
         }
     }
 
@@ -181,6 +201,23 @@ class Film2MediaClient(
         }
         if (lastError is ScrapeException) throw lastError as ScrapeException
         throw (lastError ?: ScrapeException("Request failed"))
+    }
+
+    private class InMemoryCookieJar : CookieJar {
+        private val store = ConcurrentHashMap<String, MutableList<Cookie>>()
+
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            if (cookies.isEmpty()) return
+            val key = url.host
+            val merged = store.getOrPut(key) { mutableListOf() }
+            cookies.forEach { fresh ->
+                merged.removeAll { it.name == fresh.name && it.domain == fresh.domain }
+                merged.add(fresh)
+            }
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> =
+            store[url.host].orEmpty().filter { it.matches(url) }
     }
 
     private fun buildRequest(

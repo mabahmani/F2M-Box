@@ -100,8 +100,13 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.text.Cue
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.mab.f2mbox.data.CdnPlayback
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
@@ -220,21 +225,51 @@ fun PlayerScreen(
     val initialPositionMs = startPositionMs!!
     val context = LocalContext.current
 
+    var playbackUrl by remember(url) { mutableStateOf<String?>(null) }
+    LaunchedEffect(url) {
+        playbackUrl = withContext(Dispatchers.IO) {
+            CdnPlayback.prepareStreamUrl(url)
+        }
+    }
+
+    if (playbackUrl == null) {
+        Box(
+            modifier = modifier.fillMaxSize().background(Color.Black),
+            contentAlignment = Alignment.Center,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(56.dp),
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        return
+    }
+
+    val streamUrl = playbackUrl!!
+
     // Decoder fallback: if the device's preferred (hardware) HEVC or other
     // codec decoder fails to init, retry with any other registered decoder.
     val renderersFactory = remember {
         DefaultRenderersFactory(context).setEnableDecoderFallback(true)
     }
+    val mediaSourceFactory = remember {
+        val dataSource = DefaultHttpDataSource.Factory()
+            .setDefaultRequestProperties(CdnPlayback.playbackRequestHeaders())
+            .setAllowCrossProtocolRedirects(true)
+        DefaultMediaSourceFactory(dataSource)
+    }
 
-    val player = remember(url, initialPositionMs) {
-        ExoPlayer.Builder(context, renderersFactory).build().apply {
+    val player = remember(streamUrl, initialPositionMs) {
+        ExoPlayer.Builder(context, renderersFactory)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build().apply {
             // Prefer Persian audio whenever the file carries it; otherwise
             // ExoPlayer's default rules decide (container default flag,
             // device locale, then quality).
             trackSelectionParameters = trackSelectionParameters.buildUpon()
                 .setPreferredAudioLanguages("fa")
                 .build()
-            setMediaItem(MediaItem.fromUri(url))
+            setMediaItem(MediaItem.fromUri(streamUrl))
             prepare()
             if (initialPositionMs > 0) seekTo(initialPositionMs)
             playWhenReady = true
@@ -633,7 +668,7 @@ fun PlayerScreen(
                     onRetry = {
                         errorKind = null
                         errorCodec = null
-                        player.setMediaItem(MediaItem.fromUri(url))
+                        player.setMediaItem(MediaItem.fromUri(streamUrl))
                         player.prepare()
                         player.playWhenReady = true
                     },
