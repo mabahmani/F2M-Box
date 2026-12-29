@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.mab.f2mbox.ui.common.F2mLazyColumn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Terminal
@@ -47,6 +48,8 @@ import com.mab.f2mbox.ui.common.LocalUsesTouchInput
 import com.mab.f2mbox.ui.common.RestoreFocusOnEnter
 import com.mab.f2mbox.ui.common.rememberFocusTracker
 import com.mab.f2mbox.ui.connect.LoadingDots
+import com.mab.f2mbox.ui.update.AppUpdateOverlay
+import com.mab.f2mbox.ui.update.rememberAppUpdateActions
 
 /**
  * Home screen. Loads the homepage payload once and renders the hero slider,
@@ -164,6 +167,7 @@ private fun HomeContent(
     val homeStrings = LocalHomeStrings.current
     val touch = LocalUsesTouchInput.current
     var topMenuExpanded by rememberSaveable { mutableStateOf(false) }
+    val appUpdate = rememberAppUpdateActions(homeStrings)
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val heroHeight = maxHeight
         val listState = rememberLazyListState()
@@ -188,6 +192,10 @@ private fun HomeContent(
                         homeStrings = homeStrings,
                         onRefresh = onRefresh,
                         onOpenLogs = onOpenLogs,
+                        onDownloadLatest = {
+                            appUpdate.startCheck()
+                            topMenuExpanded = false
+                        },
                     )
                 }
             }
@@ -271,6 +279,10 @@ private fun HomeContent(
                             onOpenLogs()
                             topMenuExpanded = false
                         },
+                        onDownloadLatest = {
+                            appUpdate.startCheck()
+                            topMenuExpanded = false
+                        },
                     )
                 }
                 F2mIconButton(
@@ -287,6 +299,8 @@ private fun HomeContent(
                 }
             }
         }
+
+        AppUpdateOverlay(actions = appUpdate, strings = homeStrings)
     }
 }
 
@@ -296,6 +310,7 @@ private fun HomeTopToolbar(
     homeStrings: HomeStrings,
     onRefresh: () -> Unit,
     onOpenLogs: () -> Unit,
+    onDownloadLatest: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -324,6 +339,18 @@ private fun HomeTopToolbar(
             Icon(
                 imageVector = Icons.Outlined.Refresh,
                 contentDescription = homeStrings.clearCacheRefresh,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        F2mIconButton(
+            onClick = onDownloadLatest,
+            modifier = Modifier.size(36.dp),
+            showRestingOutline = false,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.CloudDownload,
+                contentDescription = homeStrings.downloadLatestRelease,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),
             )

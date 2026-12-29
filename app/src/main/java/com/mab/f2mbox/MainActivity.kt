@@ -27,6 +27,7 @@ import androidx.tv.material3.NonInteractiveSurfaceDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import com.mab.f2mbox.data.CrashReporter
+import com.mab.f2mbox.update.AppUpdaterContextHolder
 import com.mab.f2mbox.scraper.BaseUrlResolver
 import com.mab.f2mbox.scraper.F2MScraper
 import com.mab.f2mbox.scraper.HtmlCache
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppUpdaterContextHolder.context = applicationContext
         // Capture any crash of a previous session so the logs screen can
         // show what killed the app on devices without logcat access.
         CrashReporter.install(this)
