@@ -6,6 +6,7 @@ data class ConnectSplashStrings(
     val back: String,
     val retry: String,
     val viewLogs: String,
+    val downloadLatestRelease: String,
     val domainHint: String,
     val domainFieldPlaceholder: String,
     val domainSubmit: String,
@@ -18,6 +19,7 @@ object ConnectSplashText {
     const val back = "Back"
     const val retry = "Retry"
     const val viewLogs = "Logs"
+    const val downloadLatestRelease = "Download latest release"
     const val domainHint =
         "Know the new site address? Enter it below (without https://).\u200E"
     const val domainFieldPlaceholder = "example.com"
@@ -30,6 +32,7 @@ fun defaultConnectSplashStrings(): ConnectSplashStrings = ConnectSplashStrings(
     back = ConnectSplashText.back,
     retry = ConnectSplashText.retry,
     viewLogs = ConnectSplashText.viewLogs,
+    downloadLatestRelease = ConnectSplashText.downloadLatestRelease,
     domainHint = ConnectSplashText.domainHint,
     domainFieldPlaceholder = ConnectSplashText.domainFieldPlaceholder,
     domainSubmit = ConnectSplashText.domainSubmit,

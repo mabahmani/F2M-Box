@@ -1,5 +1,6 @@
 package com.mab.f2mbox.update
 
+import com.mab.f2mbox.ui.home.defaultHomeStrings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -51,6 +52,12 @@ class GitHubReleasesTest {
     fun `detects chain validation as tls failure`() {
         val error = javax.net.ssl.SSLHandshakeException("Chain validation failed")
         assertTrue(isTlsFailure(error))
+    }
+
+    @Test
+    fun `download progress shows one percent sign`() {
+        val line = defaultHomeStrings().formatUpdateDownloading("F2MBox-TV-release.apk", 45)
+        assertEquals("Downloading F2MBox-TV-release.apk (45%)…\u200E", line)
     }
 
     @Test

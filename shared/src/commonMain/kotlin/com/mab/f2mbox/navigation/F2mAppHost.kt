@@ -20,6 +20,9 @@ import com.mab.f2mbox.data.PageCache
 import com.mab.f2mbox.data.remote.HomeData
 import com.mab.f2mbox.scraper.F2MScraper
 import com.mab.f2mbox.ui.connect.SplashScreen
+import com.mab.f2mbox.ui.home.LocalHomeStrings
+import com.mab.f2mbox.ui.update.AppUpdateOverlay
+import com.mab.f2mbox.ui.update.rememberAppUpdateActions
 
 /**
  * Shared connect gate and in-app navigation shell. Platform code supplies
@@ -96,6 +99,9 @@ fun F2mAppHost(
         }
     }
 
+    val homeStrings = LocalHomeStrings.current
+    val appUpdate = rememberAppUpdateActions(homeStrings)
+
     val session = F2mAppSession(
         scraper = scraper,
         pageCache = pageCache,
@@ -135,8 +141,10 @@ fun F2mAppHost(
                             pendingManualDomain = domain
                         },
                         onOpenLogs = { showingErrorLogs = true },
+                        onDownloadLatest = appUpdate.startCheck,
                     )
                 }
+                AppUpdateOverlay(actions = appUpdate, strings = homeStrings)
             }
         }
     }

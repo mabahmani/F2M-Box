@@ -58,6 +58,7 @@ data class HomeStrings(
         updateDownloadingFormat
             .replace("%1\$s", fileName)
             .replace("%2\$d", percent.toString())
+            .replace("%%", "%")
             .replace("%s", fileName)
 
     fun formatUpdateDownloadingIndeterminate(fileName: String): String =
@@ -100,7 +101,7 @@ object HomeText {
     const val updateUpToDateFormat =
         "You are on the latest release (%1\$s). Download again anyway?\u200E"
     const val updateDownload = "Download"
-    const val updateDownloadingFormat = "Downloading %1\$s (%2\$d%%)…\u200E"
+    const val updateDownloadingFormat = "Downloading %1\$s (%2\$d%)…\u200E"
     const val updateDownloadingIndeterminateFormat = "Downloading %1\$s…\u200E"
     const val updateNoAsset =
         "This GitHub release has no installer for this device.\u200E"

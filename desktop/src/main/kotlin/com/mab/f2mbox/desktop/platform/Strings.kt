@@ -42,7 +42,7 @@ object Strings {
     const val updateAvailable = "Update %1\$s is available (you are on %2\$s).\u200E"
     const val updateUpToDate = "You are on the latest release (%1\$s). Download again anyway?\u200E"
     const val updateDownload = "Download"
-    const val updateDownloading = "Downloading %1\$s (%2\$d%%)…\u200E"
+    const val updateDownloading = "Downloading %1\$s (%2\$d%)…\u200E"
     const val updateDownloadingIndeterminate = "Downloading %1\$s…\u200E"
     const val updateNoAsset = "This GitHub release has no installer for this device.\u200E"
     const val updateDownloadFailed = "Download failed. Try again later.\u200E"

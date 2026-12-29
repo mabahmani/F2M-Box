@@ -42,6 +42,7 @@ fun SplashScreen(
     onRetry: () -> Unit,
     onManualDomain: (String) -> Unit = {},
     onOpenLogs: () -> Unit = {},
+    onDownloadLatest: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -85,6 +86,10 @@ fun SplashScreen(
                         F2mButton(onClick = onOpenLogs) {
                             Text(strings.viewLogs)
                         }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    F2mButton(onClick = onDownloadLatest) {
+                        Text(strings.downloadLatestRelease)
                     }
                     Spacer(Modifier.height(24.dp))
                     ManualDomainInput(

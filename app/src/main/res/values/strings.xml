@@ -25,7 +25,7 @@
     <string name="update_available">Update %1$s is available (you are on %2$s).&#x200E;</string>
     <string name="update_up_to_date">You are on the latest release (%1$s). Download again anyway?&#x200E;</string>
     <string name="update_download">Download</string>
-    <string name="update_downloading">Downloading %1$s (%2$d%%)…&#x200E;</string>
+    <string name="update_downloading">Downloading %1$s (%2$d&#37;)…&#x200E;</string>
     <string name="update_downloading_indeterminate">Downloading %1$s…&#x200E;</string>
     <string name="update_no_asset">This GitHub release has no installer for this device.&#x200E;</string>
     <string name="update_download_failed">Download failed. Try again later.&#x200E;</string>

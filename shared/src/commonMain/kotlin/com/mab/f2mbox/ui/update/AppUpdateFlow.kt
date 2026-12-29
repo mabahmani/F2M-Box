@@ -14,11 +14,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import com.mab.f2mbox.ui.theme.BgNavy
 import com.mab.f2mbox.ui.theme.SurfaceNavy
 import com.mab.f2mbox.ui.theme.TextBright
@@ -27,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.mab.f2mbox.F2mVersion
 import com.mab.f2mbox.scraper.ScraperLog
 import com.mab.f2mbox.ui.common.F2mButton
+import com.mab.f2mbox.ui.common.LocalUsesTouchInput
 import com.mab.f2mbox.ui.home.HomeStrings
 import com.mab.f2mbox.update.GitHubRelease
 import com.mab.f2mbox.update.GitHubReleasesClient
@@ -38,6 +42,7 @@ import com.mab.f2mbox.update.releaseBrowserFallbackUrl
 import com.mab.f2mbox.update.currentReleaseChannel
 import com.mab.f2mbox.update.isRemoteVersionNewer
 import com.mab.f2mbox.update.pickReleaseAsset
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 sealed interface AppUpdateUiState {
@@ -146,7 +151,11 @@ fun AppUpdateOverlay(
     actions: AppUpdateActions,
     strings: HomeStrings,
 ) {
-    when (val state = actions.state) {
+    val state = actions.state
+    val primaryButtonFocus = remember { FocusRequester() }
+    RequestUpdateDialogButtonFocus(state, primaryButtonFocus)
+
+    when (state) {
         AppUpdateUiState.Hidden -> Unit
         else -> BoxedModal {
             when (state) {
@@ -163,7 +172,10 @@ fun AppUpdateOverlay(
                         UpdateDialogText(title)
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             F2mButton(onClick = actions.dismiss) { Text(strings.back) }
-                            F2mButton(onClick = { actions.download(state.release) }) {
+                            F2mButton(
+                                onClick = { actions.download(state.release) },
+                                modifier = Modifier.focusRequester(primaryButtonFocus),
+                            ) {
                                 Text(strings.updateDownload)
                             }
                         }
@@ -178,9 +190,21 @@ fun AppUpdateOverlay(
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         UpdateDialogText(state.text)
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            F2mButton(onClick = actions.dismiss) { Text(strings.back) }
+                            F2mButton(
+                                onClick = actions.dismiss,
+                                modifier = if (state.browserUrl == null) {
+                                    Modifier.focusRequester(primaryButtonFocus)
+                                } else {
+                                    Modifier
+                                },
+                            ) {
+                                Text(strings.back)
+                            }
                             state.browserUrl?.let { url ->
-                                F2mButton(onClick = { openReleaseUrl(url) }) {
+                                F2mButton(
+                                    onClick = { openReleaseUrl(url) },
+                                    modifier = Modifier.focusRequester(primaryButtonFocus),
+                                ) {
                                     Text(strings.updateOpenInBrowser)
                                 }
                             }
@@ -189,6 +213,21 @@ fun AppUpdateOverlay(
                 }
                 AppUpdateUiState.Hidden -> Unit
             }
+        }
+    }
+}
+
+@Composable
+private fun RequestUpdateDialogButtonFocus(
+    state: AppUpdateUiState,
+    primaryButtonFocus: FocusRequester,
+) {
+    if (LocalUsesTouchInput.current) return
+    val focusable = state is AppUpdateUiState.Prompt || state is AppUpdateUiState.Message
+    LaunchedEffect(state) {
+        if (!focusable) return@LaunchedEffect
+        while (!primaryButtonFocus.requestFocus()) {
+            delay(50)
         }
     }
 }

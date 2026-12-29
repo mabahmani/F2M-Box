@@ -48,6 +48,7 @@ import com.mab.f2mbox.ui.common.LocalUsesTouchInput
 import com.mab.f2mbox.ui.common.RestoreFocusOnEnter
 import com.mab.f2mbox.ui.common.rememberFocusTracker
 import com.mab.f2mbox.ui.connect.LoadingDots
+import com.mab.f2mbox.ui.update.AppUpdateActions
 import com.mab.f2mbox.ui.update.AppUpdateOverlay
 import com.mab.f2mbox.ui.update.rememberAppUpdateActions
 
@@ -86,6 +87,7 @@ fun HomeScreen(
         )
     }
     val focusTracker = rememberFocusTracker()
+    val appUpdate = rememberAppUpdateActions(homeStrings)
 
     LaunchedEffect(fetchToken) {
         if (fetchToken == fetchedToken && initialHome != null) return@LaunchedEffect
@@ -100,53 +102,61 @@ fun HomeScreen(
         )
     }
 
-    when (val current = state) {
-        HomeUiState.Loading -> Box(
-            modifier = modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            LoadingDots()
-        }
+    Box(modifier = modifier.fillMaxSize()) {
+        when (val current = state) {
+            HomeUiState.Loading -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                LoadingDots()
+            }
 
-        is HomeUiState.Error -> Box(
-            modifier = modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = current.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    F2mButton(onClick = onExit) {
-                        Text(homeStrings.back)
+            is HomeUiState.Error -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = current.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        F2mButton(onClick = onExit) {
+                            Text(homeStrings.back)
+                        }
+                        F2mButton(onClick = { fetchToken++ }) {
+                            Text(homeStrings.retry)
+                        }
                     }
-                    F2mButton(onClick = { fetchToken++ }) {
-                        Text(homeStrings.retry)
+                    Spacer(Modifier.height(12.dp))
+                    F2mButton(onClick = appUpdate.startCheck) {
+                        Text(homeStrings.downloadLatestRelease)
                     }
                 }
             }
-        }
 
-        is HomeUiState.Ready -> HomeContent(
-            home = current.home,
-            watchedSection = watchedSection,
-            activeDomain = activeDomain,
-            searchQuery = searchQuery,
-            onSearchQueryChange = onSearchQueryChange,
-            onOpenUrl = onOpenUrl,
-            onSearch = onSearch,
-            focusTracker = focusTracker,
-            onRefresh = {
-                onClearCache()
-                fetchToken++
-            },
-            onOpenLogs = onOpenLogs,
-            modifier = modifier,
-        )
+            is HomeUiState.Ready -> HomeContent(
+                home = current.home,
+                watchedSection = watchedSection,
+                activeDomain = activeDomain,
+                searchQuery = searchQuery,
+                onSearchQueryChange = onSearchQueryChange,
+                onOpenUrl = onOpenUrl,
+                onSearch = onSearch,
+                focusTracker = focusTracker,
+                onRefresh = {
+                    onClearCache()
+                    fetchToken++
+                },
+                onOpenLogs = onOpenLogs,
+                appUpdate = appUpdate,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        AppUpdateOverlay(actions = appUpdate, strings = homeStrings)
     }
 }
 
@@ -162,12 +172,12 @@ private fun HomeContent(
     focusTracker: FocusTracker,
     onRefresh: () -> Unit,
     onOpenLogs: () -> Unit,
+    appUpdate: AppUpdateActions,
     modifier: Modifier = Modifier,
 ) {
     val homeStrings = LocalHomeStrings.current
     val touch = LocalUsesTouchInput.current
     var topMenuExpanded by rememberSaveable { mutableStateOf(false) }
-    val appUpdate = rememberAppUpdateActions(homeStrings)
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val heroHeight = maxHeight
         val listState = rememberLazyListState()
@@ -300,7 +310,6 @@ private fun HomeContent(
             }
         }
 
-        AppUpdateOverlay(actions = appUpdate, strings = homeStrings)
     }
 }
 

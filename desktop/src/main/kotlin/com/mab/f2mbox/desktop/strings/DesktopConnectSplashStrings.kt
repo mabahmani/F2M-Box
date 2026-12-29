@@ -8,6 +8,7 @@ fun desktopConnectSplashStrings(): ConnectSplashStrings = ConnectSplashStrings(
     back = Strings.back,
     retry = Strings.retry,
     viewLogs = Strings.viewLogs,
+    downloadLatestRelease = Strings.downloadLatestRelease,
     domainHint = Strings.errorDomainHint,
     domainFieldPlaceholder = Strings.errorDomainField,
     domainSubmit = Strings.errorDomainSubmit,
