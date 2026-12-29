@@ -88,6 +88,14 @@ fun HomeScreen(
     }
     val focusTracker = rememberFocusTracker()
     val appUpdate = rememberAppUpdateActions(homeStrings)
+    var backgroundUpdateOffered by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state) {
+        if (state is HomeUiState.Ready && !backgroundUpdateOffered) {
+            backgroundUpdateOffered = true
+            appUpdate.offerUpdateIfNewerAvailable()
+        }
+    }
 
     LaunchedEffect(fetchToken) {
         if (fetchToken == fetchedToken && initialHome != null) return@LaunchedEffect

@@ -61,7 +61,10 @@ sealed interface AppUpdateUiState {
 
 class AppUpdateActions(
     val state: AppUpdateUiState,
+    /** User-initiated check; shows progress and any errors. */
     val startCheck: () -> Unit,
+    /** Once per call site per session: prompt only when GitHub has a newer release. */
+    val offerUpdateIfNewerAvailable: () -> Unit,
     val dismiss: () -> Unit,
     val download: (GitHubRelease) -> Unit,
 )
@@ -116,23 +119,33 @@ fun rememberAppUpdateActions(strings: HomeStrings): AppUpdateActions {
         }
     }
 
-    val startCheck: () -> Unit = {
+    fun runUpdateCheck(interactive: Boolean) {
         scope.launch {
-            setState(AppUpdateUiState.Checking)
+            if (!interactive && state !is AppUpdateUiState.Hidden) return@launch
+            if (interactive) setState(AppUpdateUiState.Checking)
             client.fetchLatest().fold(
                 onSuccess = { release ->
                     val asset = pickReleaseAsset(release, currentReleaseChannel())
-                    if (asset == null) {
-                        setState(AppUpdateUiState.Message(strings.updateNoAsset))
-                    } else {
-                        val newer = isRemoteVersionNewer(release.tagName, F2mVersion.NAME)
-                        setState(AppUpdateUiState.Prompt(release, newer))
+                    when {
+                        asset == null -> {
+                            if (interactive) setState(AppUpdateUiState.Message(strings.updateNoAsset))
+                        }
+                        !interactive &&
+                            !isRemoteVersionNewer(release.tagName, F2mVersion.NAME) -> Unit
+                        else -> {
+                            val newer = isRemoteVersionNewer(release.tagName, F2mVersion.NAME)
+                            setState(AppUpdateUiState.Prompt(release, newer))
+                        }
                     }
                 },
                 onFailure = { error ->
                     val detail = describeUpdateCheckFailure(error)
-                    ScraperLog.log("Update check failed: $detail")
-                    setState(message(strings.formatUpdateCheckFailed(detail), error))
+                    if (interactive) {
+                        ScraperLog.log("Update check failed: $detail")
+                        setState(message(strings.formatUpdateCheckFailed(detail), error))
+                    } else {
+                        ScraperLog.log("Background update check failed: $detail")
+                    }
                 },
             )
         }
@@ -140,7 +153,8 @@ fun rememberAppUpdateActions(strings: HomeStrings): AppUpdateActions {
 
     return AppUpdateActions(
         state = state,
-        startCheck = startCheck,
+        startCheck = { runUpdateCheck(interactive = true) },
+        offerUpdateIfNewerAvailable = { runUpdateCheck(interactive = false) },
         dismiss = { setState(AppUpdateUiState.Hidden) },
         download = download,
     )
