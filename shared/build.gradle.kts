@@ -11,12 +11,15 @@ plugins {
 val generateF2mVersion by tasks.registering {
     val versionName = providers.gradleProperty("f2mVersionName")
     val versionCode = providers.gradleProperty("f2mVersionCode")
-    val outDir = layout.buildDirectory.dir("generated/f2mVersion/kotlin")
-    outputs.dir(outDir)
+    val outFile =
+        layout.buildDirectory.file("generated/f2mVersion/kotlin/com/mab/f2mbox/F2mVersion.kt")
+    inputs.property("f2mVersionName", versionName)
+    inputs.property("f2mVersionCode", versionCode)
+    outputs.file(outFile)
     doLast {
-        val dir = outDir.get().asFile.resolve("com/mab/f2mbox")
-        dir.mkdirs()
-        File(dir, "F2mVersion.kt").writeText(
+        val file = outFile.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(
             """
             package com.mab.f2mbox
 
@@ -27,6 +30,12 @@ val generateF2mVersion by tasks.registering {
             }
             """.trimIndent() + "\n",
         )
+    }
+}
+
+tasks.named("clean").configure {
+    doFirst {
+        delete(layout.buildDirectory.dir("generated/f2mVersion"))
     }
 }
 

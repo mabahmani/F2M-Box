@@ -27,7 +27,7 @@ import com.mab.f2mbox.ui.theme.SurfaceNavy
 import com.mab.f2mbox.ui.theme.TextBright
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.mab.f2mbox.F2mVersion
+import com.mab.f2mbox.update.installedVersionNameForUpdate
 import com.mab.f2mbox.scraper.ScraperLog
 import com.mab.f2mbox.ui.common.F2mButton
 import com.mab.f2mbox.ui.common.LocalUsesTouchInput
@@ -131,9 +131,13 @@ fun rememberAppUpdateActions(strings: HomeStrings): AppUpdateActions {
                             if (interactive) setState(AppUpdateUiState.Message(strings.updateNoAsset))
                         }
                         !interactive &&
-                            !isRemoteVersionNewer(release.tagName, F2mVersion.NAME) -> Unit
+                            !isRemoteVersionNewer(
+                                release.tagName,
+                                installedVersionNameForUpdate(),
+                            ) -> Unit
                         else -> {
-                            val newer = isRemoteVersionNewer(release.tagName, F2mVersion.NAME)
+                            val installed = installedVersionNameForUpdate()
+                            val newer = isRemoteVersionNewer(release.tagName, installed)
                             setState(AppUpdateUiState.Prompt(release, newer))
                         }
                     }
@@ -178,7 +182,10 @@ fun AppUpdateOverlay(
                 }
                 is AppUpdateUiState.Prompt -> {
                     val title = if (state.newerAvailable) {
-                        strings.formatUpdateAvailable(state.release.tagName, F2mVersion.NAME)
+                        strings.formatUpdateAvailable(
+                            state.release.tagName,
+                            installedVersionNameForUpdate(),
+                        )
                     } else {
                         strings.formatUpdateUpToDate(state.release.tagName)
                     }

@@ -230,7 +230,7 @@ class GitHubReleasesClient(
 
     companion object {
         fun userAgent(): String =
-            "F2M-Box/${F2mVersion.NAME} (+https://github.com/${GitHubReleaseConfig.OWNER}/${GitHubReleaseConfig.REPO})"
+            "F2M-Box/${installedVersionNameForUpdate()} (+https://github.com/${GitHubReleaseConfig.OWNER}/${GitHubReleaseConfig.REPO})"
 
         fun defaultHttp(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(45, TimeUnit.SECONDS)
