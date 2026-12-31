@@ -4,6 +4,7 @@ import com.mab.f2mbox.desktop.platform.VazirFonts
 import com.mab.f2mbox.scraper.ScraperDefaults
 import java.io.File
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
+import uk.co.caprica.vlcj.media.MediaSlaveType
 import uk.co.caprica.vlcj.media.TrackType
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
@@ -374,6 +375,67 @@ class VlcPlayerEngine(
     fun selectAudio(id: Int) = player.audio().setTrack(id)
 
     fun selectSubtitle(id: Int) = player.subpictures().setTrack(id)
+
+    /**
+     * Attaches an external SubRip file. libvlc expects slave URIs like
+     * `file:///path` — [File.toURI] often yields `file:/path`, which fails.
+     */
+    fun addSubtitleFile(absolutePath: String, select: Boolean = false): Boolean {
+        if (released) return false
+        val file = File(absolutePath)
+        if (!file.isFile) return false
+        var attached = false
+        val attach = Runnable {
+            if (released) return@Runnable
+            attached = if (select) {
+                player.subpictures().setSubTitleFile(file)
+            } else {
+                player.media().addSlave(
+                    MediaSlaveType.SUBTITLE,
+                    vlcSubtitleSlaveUri(file),
+                    false,
+                )
+            }
+            emitTracksAfterSlaveChange(player)
+        }
+        runOnEdtAndWait(attach)
+        return attached
+    }
+
+    /** Runs [task] on the AWT EDT, blocking the caller until it finishes. */
+    private fun runOnEdtAndWait(task: Runnable) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            task.run()
+        } else {
+            try {
+                SwingUtilities.invokeAndWait(task)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } catch (_: InvocationTargetException) {
+            }
+        }
+    }
+
+    /** libvlc slave URI for a local subtitle file (three slashes after `file:`). */
+    private fun vlcSubtitleSlaveUri(file: File): String {
+        val normalized = file.absolutePath.replace('\\', '/')
+        return if (normalized.startsWith("/")) {
+            "file://$normalized"
+        } else {
+            "file:///$normalized"
+        }
+    }
+
+    /** Slaves often appear one event loop tick after [addSlave]/[setSubTitleFile]. */
+    private fun emitTracksAfterSlaveChange(mediaPlayer: MediaPlayer) {
+        emitTracks(mediaPlayer)
+        for (delayMs in intArrayOf(100, 350, 800)) {
+            javax.swing.Timer(delayMs) { event ->
+                (event.source as javax.swing.Timer).stop()
+                if (!released) emitTracks(mediaPlayer)
+            }.apply { isRepeats = false }.start()
+        }
+    }
 
     /**
      * Re-reads the track lists and emits [EngineEvent.TracksReady] — the

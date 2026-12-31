@@ -10,6 +10,10 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,6 +59,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
@@ -86,6 +91,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.awt.SwingPanel
 import com.mab.f2mbox.desktop.platform.LocalWindowFullscreen
 import com.mab.f2mbox.desktop.platform.Strings
+import com.mab.f2mbox.desktop.platform.defaultAppSupportDir
+import com.mab.f2mbox.subdl.SubDlSubtitle
+import com.mab.f2mbox.subdl.menuLabel
+import com.mab.f2mbox.subdl.normalizeDownloadedSrt
+import com.mab.f2mbox.ui.player.DefaultOnlineSubtitleSearchStrings
+import com.mab.f2mbox.ui.player.OnlineSubtitleSearchPanel
 import com.mab.f2mbox.desktop.player.EngineEvent
 import com.mab.f2mbox.desktop.player.SubtitleCue
 import com.mab.f2mbox.desktop.player.SubtitleStyle
@@ -101,9 +112,12 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.swing.JPanel
 import javax.swing.SwingUtilities
 import kotlin.math.roundToInt
+import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.mab.f2mbox.ui.player.ActivationSeekHold
 import com.mab.f2mbox.ui.player.DpadHorizontalSeekHold
@@ -245,6 +259,13 @@ fun PlayerScreen(
     var subtitleStyle by remember { mutableStateOf(styleStore.load()) }
     var subtitleDraft by remember { mutableStateOf(subtitleStyle) }
     var subtitlePanelVisible by remember { mutableStateOf(false) }
+    var onlineSubtitlePanelVisible by remember { mutableStateOf(false) }
+    val onlineSubtitleStrings = DefaultOnlineSubtitleSearchStrings
+    var externalSubtitles by remember(url) { mutableStateOf(listOf<CachedExternalSubtitle>()) }
+    var pendingAttachNId by remember { mutableStateOf<String?>(null) }
+    var subtitleDownloadInProgress by remember { mutableStateOf(false) }
+    var subtitleDownloadError by remember { mutableStateOf<String?>(null) }
+    val subtitleAttachScope = rememberCoroutineScope()
     // Position to resume at when an engine rebuild interrupts playback.
     var resumeAtMs by remember(url, initialPositionMs) {
         mutableLongStateOf(initialPositionMs)
@@ -338,6 +359,24 @@ fun PlayerScreen(
     var subtitleMenuVisible by remember { mutableStateOf(false) }
     var audioMenuVisible by remember { mutableStateOf(false) }
 
+    LaunchedEffect(engine) {
+        val bound = engine ?: return@LaunchedEffect
+        externalSubtitles.forEach { cached ->
+            bound.addSubtitleFile(cached.file.absolutePath, select = false)
+        }
+    }
+
+    // Fallback: if VLC exposes the new track before attach returns, ensure it is selected.
+    LaunchedEffect(subtitleTracks, currentSubtitleId, pendingAttachNId) {
+        val nId = pendingAttachNId ?: return@LaunchedEffect
+        val track = subtitleTracks.find { trackDescribesSubDlId(it.label, nId) }
+            ?: subtitleTracks.lastOrNull { it.label.endsWith(".srt", ignoreCase = true) }
+            ?: return@LaunchedEffect
+        if (currentSubtitleId != track.id) {
+            engine?.selectSubtitle(track.id)
+        }
+    }
+
     val isEnded = durationMs > 0 && positionMs >= durationMs - 1_000
 
     val persistPlaybackProgress: () -> Unit = {
@@ -383,6 +422,7 @@ fun PlayerScreen(
     }
     val layeredBack: () -> Unit = {
         when {
+            onlineSubtitlePanelVisible -> onlineSubtitlePanelVisible = false
             subtitlePanelVisible -> {
                 // Cancel the panel: discard the draft.
                 subtitleDraft = subtitleStyle
@@ -477,12 +517,17 @@ fun PlayerScreen(
     // it (guarded so the initial composition doesn't steal focus).
     var wasMenuOpen by remember { mutableStateOf(false) }
     var menuReturnFocus by remember { mutableStateOf<FocusRequester?>(null) }
-    LaunchedEffect(speedMenuVisible, subtitleMenuVisible, audioMenuVisible, subtitlePanelVisible) {
-        val anyOpen = speedMenuVisible || subtitleMenuVisible || audioMenuVisible || subtitlePanelVisible
+    LaunchedEffect(
+        speedMenuVisible, subtitleMenuVisible, audioMenuVisible, subtitlePanelVisible,
+        onlineSubtitlePanelVisible,
+    ) {
+        val anyOpen = speedMenuVisible || subtitleMenuVisible || audioMenuVisible ||
+            subtitlePanelVisible || onlineSubtitlePanelVisible
         if (anyOpen && !wasMenuOpen) {
             menuReturnFocus = when {
                 speedMenuVisible -> speedButtonFocus
                 audioMenuVisible -> audioButtonFocus
+                onlineSubtitlePanelVisible || subtitlePanelVisible -> subtitleButtonFocus
                 else -> subtitleButtonFocus
             }
         }
@@ -509,7 +554,9 @@ fun PlayerScreen(
     LaunchedEffect(interaction) {
         if (controlsVisible) {
             delay(ControlsHideDelayMs)
-            if (!speedMenuVisible && !subtitleMenuVisible && !audioMenuVisible && !subtitlePanelVisible) {
+            if (!speedMenuVisible && !subtitleMenuVisible && !audioMenuVisible &&
+                !subtitlePanelVisible && !onlineSubtitlePanelVisible
+            ) {
                 controlsVisible = false
             }
         }
@@ -714,6 +761,7 @@ fun PlayerScreen(
                     if (subtitleMenuVisible) {
                         speedMenuVisible = false
                         audioMenuVisible = false
+                        engine?.refreshTracks()
                     }
                     interaction++
                 },
@@ -723,6 +771,64 @@ fun PlayerScreen(
                     interaction++
                 },
                 onOpenSubtitleSettings = openSubtitleSettings,
+                subtitleSearch = subtitleSearch,
+                scraper = scraper,
+                onOpenOnlineSubtitleSearch = {
+                    subtitleMenuVisible = false
+                    onlineSubtitlePanelVisible = true
+                    interaction++
+                },
+                onlineSubtitlePanelVisible = onlineSubtitlePanelVisible,
+                onOnlineSubtitlePicked = { picked ->
+                    val nId = picked.nId?.takeIf { it.isNotBlank() }
+                    val dlScraper = scraper
+                    if (nId == null || dlScraper == null) {
+                        subtitleDownloadError = "Subtitle id is missing"
+                    } else {
+                        subtitleDownloadError = null
+                        subtitleDownloadInProgress = true
+                        subtitleAttachScope.launch {
+                            val outcome = runCatching {
+                                val srt = dlScraper.downloadSubtitleSrt(nId).getOrThrow()
+                                val file = withContext(Dispatchers.IO) {
+                                    val dir = defaultAppSupportDir().resolve("subdl")
+                                    Files.createDirectories(dir)
+                                    dir.resolve("$nId.srt").toFile().apply {
+                                        writeText(normalizeDownloadedSrt(srt), Charsets.UTF_8)
+                                    }
+                                }
+                                val label = picked.menuLabel()
+                                val lang = picked.language?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+                                externalSubtitles = externalSubtitles.filter { it.nId != nId } +
+                                    CachedExternalSubtitle(nId, label, lang, file)
+                                pendingAttachNId = nId
+                                val attached = withContext(Dispatchers.IO) {
+                                    engine?.addSubtitleFile(file.absolutePath, select = true) == true
+                                }
+                                subtitleDownloadInProgress = false
+                                if (attached) {
+                                    pendingAttachNId = null
+                                    onlineSubtitlePanelVisible = false
+                                    subtitleMenuVisible = false
+                                } else {
+                                    pendingAttachNId = null
+                                    subtitleDownloadError = "Could not attach subtitle to playback"
+                                }
+                            }
+                            if (outcome.isFailure) {
+                                subtitleDownloadInProgress = false
+                                pendingAttachNId = null
+                                subtitleDownloadError = outcome.exceptionOrNull()?.message
+                                    ?: "Subtitle download failed"
+                            }
+                            interaction++
+                        }
+                    }
+                    interaction++
+                },
+                subtitleDownloadInProgress = subtitleDownloadInProgress,
+                subtitleDownloadError = subtitleDownloadError,
+                onlineSubtitleStrings = onlineSubtitleStrings,
                 audioTracks = audioTracks,
                 currentAudioId = currentAudioId,
                 audioMenuVisible = audioMenuVisible,
@@ -826,6 +932,14 @@ private fun PlayerControls(
     onToggleSubtitleMenu: () -> Unit,
     onSubtitleSelect: (Int) -> Unit,
     onOpenSubtitleSettings: () -> Unit,
+    subtitleSearch: com.mab.f2mbox.data.SubtitleSearchContext?,
+    scraper: com.mab.f2mbox.scraper.F2MScraper?,
+    onOpenOnlineSubtitleSearch: () -> Unit,
+    onlineSubtitlePanelVisible: Boolean,
+    onOnlineSubtitlePicked: (SubDlSubtitle) -> Unit,
+    subtitleDownloadInProgress: Boolean,
+    subtitleDownloadError: String?,
+    onlineSubtitleStrings: com.mab.f2mbox.ui.player.OnlineSubtitleSearchStrings,
     audioTracks: List<TrackInfo>,
     currentAudioId: Int,
     audioMenuVisible: Boolean,
@@ -908,24 +1022,45 @@ private fun PlayerControls(
                 )
             }
             if (subtitleMenuVisible) {
+                val showOnlineSearch = subtitleSearch != null && scraper != null
+                val offIndex = 0
+                val onlineIndex = if (showOnlineSearch) 1 else -1
+                val customizeIndex = if (showOnlineSearch) 2 else 1
+                val tracksStartIndex = customizeIndex + 1
                 val options = buildList {
                     add(Strings.playerSubtitlesOff)
-                    subtitleTracks.forEach { add(it.label) }
+                    if (showOnlineSearch) add(Strings.playerSubtitlesOnline)
                     add(Strings.playerSubtitleCustomize)
+                    subtitleTracks.forEach { add(it.label) }
                 }
                 val selected = subtitleTracks.indexOfFirst { it.id == currentSubtitleId }
                 ChoiceMenu(
                     options = options,
-                    selectedIndex = if (selected >= 0) selected + 1 else 0,
+                    selectedIndex = when {
+                        selected < 0 || currentSubtitleId == TrackOff -> offIndex
+                        else -> tracksStartIndex + selected
+                    },
                     onSelect = { index ->
-                        when (index) {
-                            options.lastIndex -> onOpenSubtitleSettings()
-                            else -> onSubtitleSelect(
-                                if (index == 0) TrackOff else subtitleTracks[index - 1].id
-                            )
+                        when {
+                            index == offIndex -> onSubtitleSelect(TrackOff)
+                            onlineIndex >= 0 && index == onlineIndex -> onOpenOnlineSubtitleSearch()
+                            index == customizeIndex -> onOpenSubtitleSettings()
+                            index >= tracksStartIndex ->
+                                onSubtitleSelect(subtitleTracks[index - tracksStartIndex].id)
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (onlineSubtitlePanelVisible && subtitleSearch != null && scraper != null) {
+                OnlineSubtitleSearchPanel(
+                    context = subtitleSearch,
+                    scraper = scraper,
+                    strings = onlineSubtitleStrings,
+                    onPicked = onOnlineSubtitlePicked,
+                    isDownloading = subtitleDownloadInProgress,
+                    downloadError = subtitleDownloadError,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             if (audioMenuVisible) {
@@ -1003,8 +1138,7 @@ private fun PlayerControls(
                         color = Color.White
                     )
                 }
-                // Only offered when the video actually carries text tracks.
-                if (subtitleTracks.isNotEmpty()) {
+                if (subtitleTracks.isNotEmpty() || subtitleSearch != null) {
                     val subtitlesOn = subtitleTracks.any { it.id == currentSubtitleId }
                     PlayerButton(
                         onClick = onToggleSubtitleMenu,
@@ -1321,11 +1455,19 @@ private fun ChoiceMenu(
         mutableIntStateOf(selectedIndex.coerceIn(0, options.lastIndex))
     }
     val menuFocus = remember { FocusRequester() }
+    val scrollState = rememberScrollState()
+    val bringIntoViewRequesters = remember(options.size) {
+        List(options.size) { BringIntoViewRequester() }
+    }
     LaunchedEffect(Unit) {
         while (!menuFocus.requestFocus()) delay(50)
     }
+    LaunchedEffect(highlighted) {
+        bringIntoViewRequesters.getOrNull(highlighted)?.bringIntoView()
+    }
     Row(
         modifier = modifier
+            .horizontalScroll(scrollState)
             .focusRequester(menuFocus)
             .focusable()
             .onKeyEvent { event ->
@@ -1354,6 +1496,7 @@ private fun ChoiceMenu(
             val isCurrent = index == selectedIndex
             Box(
                 modifier = Modifier
+                    .bringIntoViewRequester(bringIntoViewRequesters[index])
                     .clip(RoundedCornerShape(8.dp))
                     .background(
                         when {
@@ -1502,6 +1645,20 @@ private fun formatTime(ms: Long, showHours: Boolean = false): String {
 
 private fun speedLabel(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}x" else "${speed}x"
+
+private data class CachedExternalSubtitle(
+    val nId: String,
+    val label: String,
+    val language: String?,
+    val file: File,
+)
+
+/** VLC track descriptions usually contain the `.srt` file name, not our menu label. */
+private fun trackDescribesSubDlId(description: String, nId: String): Boolean {
+    val d = description.lowercase()
+    val id = nId.lowercase()
+    return d.contains(id) || d.contains("$id.srt")
+}
 
 // ---- Subtitle customize panel (desktop port of Android's SubtitleSettingsPanel) ----
 

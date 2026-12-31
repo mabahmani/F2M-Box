@@ -113,6 +113,7 @@ import android.net.Uri
 import com.mab.f2mbox.data.CdnPlayback
 import com.mab.f2mbox.subdl.SubDlSubtitle
 import com.mab.f2mbox.subdl.menuLabel
+import com.mab.f2mbox.subdl.normalizeDownloadedSrt
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -1881,10 +1882,6 @@ private data class CachedExternalSubtitle(
     val language: String?,
     val file: File,
 )
-
-/** Drop BOM and ensure SubRip blocks end cleanly for the parser. */
-private fun normalizeDownloadedSrt(raw: String): String =
-    raw.removePrefix("\uFEFF").trimEnd() + "\n"
 
 private fun buildPlaybackMediaItem(
     streamUrl: String,

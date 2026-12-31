@@ -99,6 +99,7 @@ object Strings {
     const val playerSpeed = "Playback speed"
     const val playerSubtitles = "Subtitles"
     const val playerSubtitlesOff = "Off"
+    const val playerSubtitlesOnline = "Find online…\u200E"
     const val playerAudio = "Audio track"
     const val playerAudioAuto = "Auto"
     const val playerError = "Couldn't play the video. Check your connection and try again.\u200E"
