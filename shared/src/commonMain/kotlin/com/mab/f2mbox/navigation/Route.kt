@@ -1,5 +1,7 @@
 package com.mab.f2mbox.navigation
 
+import com.mab.f2mbox.data.SubtitleSearchContext
+
 /** Destinations reachable from the connected state. */
 sealed interface Route {
     data object Home : Route
@@ -20,6 +22,7 @@ sealed interface Route {
         val title: String,
         val contentKey: String,
         val subtitleUrl: String? = null,
+        val subtitleSearch: SubtitleSearchContext? = null,
     ) : Route
 
     /** Session log of the scraper engine, reached from the home screen. */

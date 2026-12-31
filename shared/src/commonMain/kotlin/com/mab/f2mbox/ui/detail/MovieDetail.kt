@@ -72,6 +72,8 @@ import com.mab.f2mbox.data.streamUrlForPlayback
 import com.mab.f2mbox.data.playbackDetailPageKey
 import com.mab.f2mbox.data.playbackEpisodeKey
 import com.mab.f2mbox.data.playbackTrailerKey
+import com.mab.f2mbox.data.SubtitleSearchContexts
+import com.mab.f2mbox.navigation.PlayerLaunch
 import com.mab.f2mbox.ui.common.FocusTracker
 import com.mab.f2mbox.ui.common.RestoreFocusOnEnter
 import com.mab.f2mbox.ui.common.optionalDpadFocus
@@ -132,28 +134,29 @@ fun MovieDetail(
     data: MovieData,
     fetchPage: suspend (pageUrl: String?) -> Result<ScrapeResult>,
     onOpenUrl: (String) -> Unit,
-    onPlay: (url: String, title: String, contentKey: String) -> Unit = { _, _, _ -> },
+    onPlay: (PlayerLaunch) -> Unit = {},
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val intro = data.intro ?: return
     val watchedWriter = LocalWatchedWriter.current
     val detailContentKey = remember(data) { playbackDetailPageKey(data) }
-    val launchPlay: (String, String, String) -> Unit = { playUrl, playTitle, contentKey ->
-        val watchUrl = detailContentKey.ifEmpty { contentKey.ifEmpty { playUrl } }
+    val downloadsType = data.downloads?.type
+    val launchPlay: (PlayerLaunch) -> Unit = { launch ->
+        val watchUrl = detailContentKey.ifEmpty { launch.contentKey.ifEmpty { launch.url } }
         watchedWriter.save(
             WatchedItem(
-                title = intro.title ?: data.title ?: playTitle,
+                title = intro.title ?: data.title ?: launch.title,
                 url = watchUrl,
                 posterUrl = intro.poster?.url,
             ),
         )
-        onPlay(playUrl, playTitle, playbackContentKeyOrStream(contentKey, playUrl))
+        onPlay(
+            launch.copy(
+                contentKey = playbackContentKeyOrStream(launch.contentKey, launch.url),
+            ),
+        )
     }
-    val handlePlay: (String, String) -> Unit = { playUrl, playTitle ->
-        launchPlay(playUrl, playTitle, detailContentKey)
-    }
-
     // Focus-restorable detail screen: restores focus on the back button
     // or the element the user left when coming back to this page.
     val focusTracker = rememberFocusTracker()
@@ -463,6 +466,7 @@ fun MovieDetail(
                             quality = variant.qualities[index],
                             title = intro.title.orEmpty(),
                             detailContentKey = detailContentKey,
+                            downloadsType = downloadsType,
                             onPlay = launchPlay,
                             playButtonModifier = if (variantIndex == 0 && index == 0) {
                                 Modifier.focusRequester(downloadsFocusRequester)
@@ -1012,7 +1016,8 @@ private fun QualityCard(
     quality: DownloadQuality,
     title: String,
     detailContentKey: String,
-    onPlay: (streamUrl: String, title: String, contentKey: String) -> Unit,
+    downloadsType: String?,
+    onPlay: (PlayerLaunch) -> Unit,
     playButtonModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
@@ -1054,7 +1059,14 @@ private fun QualityCard(
         quality.links.firstNotNullOfOrNull { it.streamUrlForPlayback() }?.let { url ->
             PlayButton(
                 onClick = {
-                    onPlay(url, title, playbackContentKeyOrStream(detailContentKey, url))
+                    onPlay(
+                        PlayerLaunch(
+                            url = url,
+                            title = title,
+                            contentKey = detailContentKey,
+                            subtitleSearch = SubtitleSearchContexts.fromStreamUrl(url, downloadsType),
+                        ),
+                    )
                 },
                 modifier = playButtonModifier.fillMaxWidth()
             )
@@ -1073,7 +1085,7 @@ private fun EpisodeCard(
     title: String,
     detailContentKey: String,
     seasonName: String?,
-    onPlay: (streamUrl: String, title: String, contentKey: String) -> Unit,
+    onPlay: (PlayerLaunch) -> Unit,
     playButtonModifier: Modifier = Modifier,
     modifier: Modifier = Modifier
 ) {
@@ -1100,8 +1112,14 @@ private fun EpisodeCard(
         if (url != null) {
             PlayButton(
                 onClick = {
-                    val key = playbackEpisodeKey(detailContentKey, seasonName, episode)
-                    onPlay(url, title, key)
+                    onPlay(
+                        PlayerLaunch(
+                            url = url,
+                            title = title,
+                            contentKey = playbackEpisodeKey(detailContentKey, seasonName, episode),
+                            subtitleSearch = SubtitleSearchContexts.fromEpisode(episode, seasonName),
+                        ),
+                    )
                 },
                 modifier = playButtonModifier.fillMaxWidth()
             )
@@ -1118,7 +1136,7 @@ private fun TrailerCard(
     trailer: Trailer,
     title: String,
     contentKey: String,
-    onPlay: (streamUrl: String, title: String, contentKey: String) -> Unit,
+    onPlay: (PlayerLaunch) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -1148,7 +1166,13 @@ private fun TrailerCard(
             )
             F2mButton(onClick = {
                 trailer.url?.let { stream ->
-                    onPlay(stream, title, playbackContentKeyOrStream(contentKey, stream))
+                    onPlay(
+                        PlayerLaunch(
+                            url = stream,
+                            title = title,
+                            contentKey = contentKey,
+                        ),
+                    )
                 }
             }) {
                 Text(LocalDetailStrings.current.watchTrailer)

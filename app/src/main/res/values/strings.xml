@@ -87,6 +87,7 @@
     <string name="player_error_decode_codec">This device can\'t decode %1$s. Try another quality.&#x200E;</string>
     <string name="player_error_network">Playback failed. Check your connection and try again.&#x200E;</string>
     <string name="player_subtitle_customize">Customize…</string>
+    <string name="player_subtitles_online">Find online…</string>
     <string name="player_subtitle_size">Size</string>
     <string name="player_subtitle_weight">Weight</string>
     <string name="player_subtitle_color">Text color</string>

@@ -34,8 +34,8 @@ fun F2mConnectedRoutes(
             pageCache = session.pageCache,
             onNavigateBack = session.goBack,
             onOpenUrl = { session.navigate(Route.Scrape(it)) },
-            onPlay = { url, title, contentKey ->
-                session.navigate(Route.Player(url = url, title = title, contentKey = contentKey))
+            onPlay = { launch ->
+                session.navigate(launch.toRoute())
             },
             registerEsc = registerEsc,
         )
@@ -49,8 +49,8 @@ fun F2mConnectedRoutes(
             pageCache = session.pageCache,
             onNavigateBack = session.goBack,
             onOpenUrl = { session.navigate(Route.Scrape(it)) },
-            onPlay = { url, title, contentKey ->
-                session.navigate(Route.Player(url = url, title = title, contentKey = contentKey))
+            onPlay = { launch ->
+                session.navigate(launch.toRoute())
             },
             registerEsc = registerEsc,
         )
@@ -59,6 +59,8 @@ fun F2mConnectedRoutes(
             current.title,
             current.subtitleUrl,
             current.contentKey,
+            current.subtitleSearch,
+            session.scraper,
             session.goBack,
             registerEsc,
         )

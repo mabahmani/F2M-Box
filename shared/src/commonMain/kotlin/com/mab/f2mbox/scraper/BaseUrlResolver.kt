@@ -35,6 +35,8 @@ class BaseUrlResolver(
         suspend fun bootstrapUrl(): String?
         suspend fun saveActive(url: String)
         suspend fun saveBootstrap(url: String)
+        suspend fun subdlApiKey(): String?
+        suspend fun saveSubdlApiKey(key: String)
 
         /** Epoch millis of the last config fetch (0 = never). */
         suspend fun lastConfigFetchAt(): Long
@@ -51,6 +53,8 @@ class BaseUrlResolver(
         override suspend fun bootstrapUrl(): String? = store.getString(KEY_BOOTSTRAP)
         override suspend fun saveActive(url: String) = store.putString(KEY_ACTIVE, url)
         override suspend fun saveBootstrap(url: String) = store.putString(KEY_BOOTSTRAP, url)
+        override suspend fun subdlApiKey(): String? = store.getString(KEY_SUBDL)
+        override suspend fun saveSubdlApiKey(key: String) = store.putString(KEY_SUBDL, key)
 
         override suspend fun lastConfigFetchAt(): Long =
             store.getString(KEY_LAST_FETCH)?.toLongOrNull() ?: 0L
@@ -66,6 +70,7 @@ class BaseUrlResolver(
         private companion object {
             const val KEY_ACTIVE = "scraper.active_url"
             const val KEY_BOOTSTRAP = "scraper.bootstrap_url"
+            const val KEY_SUBDL = "scraper.subdl_api_key"
             const val KEY_LAST_FETCH = "scraper.config_fetched_at"
             const val KEY_MANUAL = "scraper.manual_domain"
         }
@@ -102,13 +107,32 @@ class BaseUrlResolver(
      */
     suspend fun refreshBootstrap() {
         log("refresh: silent bootstrap refresh starting")
-        val fresh = fetchBootstrapFromConfig() ?: run {
+        val fresh = fetchRemoteConfig() ?: run {
             log("refresh: skipped (config fetch failed; cache kept)")
             return
         }
-        log("refresh: cached new bootstrap $fresh")
-        storage.saveBootstrap(fresh)
+        fresh.bootstrapUrl?.let {
+            log("refresh: cached new bootstrap $it")
+            storage.saveBootstrap(it)
+        }
+        fresh.subdlApiKey?.let {
+            log("refresh: cached SubDL API key")
+            storage.saveSubdlApiKey(it)
+        }
         storage.saveLastConfigFetchAt(System.currentTimeMillis())
+    }
+
+    /** Returns a cached SubDL key, refreshing config once when missing. */
+    suspend fun subdlApiKey(): String? {
+        storage.subdlApiKey()?.takeIf { it.isNotBlank() }?.let { return it }
+        val remote = fetchRemoteConfig() ?: return null
+        remote.subdlApiKey?.takeIf { it.isNotBlank() }?.let { key ->
+            storage.saveSubdlApiKey(key)
+            storage.saveLastConfigFetchAt(System.currentTimeMillis())
+            remote.bootstrapUrl?.let { storage.saveBootstrap(it) }
+            return key
+        }
+        return null
     }
 
     /**
@@ -200,10 +224,16 @@ class BaseUrlResolver(
         val bootstrap = storage.bootstrapUrl()?.also {
             log("step 2: using cached bootstrap: $it")
         }
-            ?: fetchBootstrapFromConfig()?.also {
-                log("step 2: config fetch returned bootstrap: $it")
-                storage.saveBootstrap(it)
+            ?: fetchRemoteConfig()?.let { config ->
+                config.bootstrapUrl?.also {
+                    log("step 2: config fetch returned bootstrap: $it")
+                    storage.saveBootstrap(it)
+                }
+                config.subdlApiKey?.let { key ->
+                    storage.saveSubdlApiKey(key)
+                }
                 storage.saveLastConfigFetchAt(System.currentTimeMillis())
+                config.bootstrapUrl
             }
             ?: ScraperDefaults.FALLBACK_BOOTSTRAP_URL.also {
                 log("step 2: config failed → hardcoded fallback: $it")
@@ -301,10 +331,10 @@ class BaseUrlResolver(
     }
 
     /**
-     * Fetches `bootstrapUrl` from the config endpoint, returning
-     * null on any error so callers fall back to the hardcoded url.
+     * Fetches remote app config from [ScraperDefaults.CONFIG_URL], returning
+     * null on any error so callers fall back to hardcoded defaults.
      */
-    private suspend fun fetchBootstrapFromConfig(): String? = withContext(Dispatchers.IO) {
+    private suspend fun fetchRemoteConfig(): RemoteAppConfig? = withContext(Dispatchers.IO) {
         log("config: fetching ${ScraperDefaults.CONFIG_URL}")
         var lastError: Exception? = null
         repeat(ScraperDefaults.MAX_RETRIES + 1) { attempt ->
@@ -325,11 +355,14 @@ class BaseUrlResolver(
                         return@withContext null
                     }
                     val body = response.body?.string()?.trim() ?: return@withContext null
-                    val bootstrap = json.parseToJsonElement(body)
-                        .jsonObject["bootstrapUrl"]
-                        ?.jsonPrimitive?.content
-                    log("config: bootstrapUrl = $bootstrap")
-                    return@withContext bootstrap
+                    val obj = json.parseToJsonElement(body).jsonObject
+                    val bootstrap = obj["bootstrapUrl"]?.jsonPrimitive?.content
+                    val subdlKey = obj["subdlKey"]?.jsonPrimitive?.content
+                    log("config: bootstrapUrl = $bootstrap, subdlKey present = ${!subdlKey.isNullOrBlank()}")
+                    return@withContext RemoteAppConfig(
+                        bootstrapUrl = bootstrap,
+                        subdlApiKey = subdlKey,
+                    )
                 }
             } catch (e: Exception) {
                 lastError = e

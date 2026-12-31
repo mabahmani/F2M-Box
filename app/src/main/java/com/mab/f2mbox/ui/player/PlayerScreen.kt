@@ -12,6 +12,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -100,13 +104,20 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.text.Cue
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import android.net.Uri
 import com.mab.f2mbox.data.CdnPlayback
+import com.mab.f2mbox.subdl.SubDlSubtitle
+import com.mab.f2mbox.subdl.menuLabel
+import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
@@ -120,7 +131,9 @@ import com.mab.f2mbox.ui.player.ActivationSeekHold
 import com.mab.f2mbox.ui.player.DpadHorizontalSeekHold
 import com.mab.f2mbox.data.PlaybackProgress
 import com.mab.f2mbox.ui.player.LocalPlaybackProgressStore
+import com.mab.f2mbox.ui.player.DefaultOnlineSubtitleSearchStrings
 import com.mab.f2mbox.ui.player.LocalPlaybackResumeStrings
+import com.mab.f2mbox.ui.player.OnlineSubtitleSearchPanel
 import com.mab.f2mbox.ui.player.PlaybackResumeMinPositionMs
 import com.mab.f2mbox.ui.player.PlaybackResumePrompt
 import com.mab.f2mbox.ui.player.dpadSeekDeltaForHold
@@ -179,7 +192,9 @@ fun PlayerScreen(
     title: String,
     contentKey: String,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    subtitleSearch: com.mab.f2mbox.data.SubtitleSearchContext? = null,
+    scraper: com.mab.f2mbox.scraper.F2MScraper? = null,
 ) {
     val progressStore = LocalPlaybackProgressStore.current
     val resumeStrings = LocalPlaybackResumeStrings.current
@@ -252,11 +267,13 @@ fun PlayerScreen(
     val renderersFactory = remember {
         DefaultRenderersFactory(context).setEnableDecoderFallback(true)
     }
-    val mediaSourceFactory = remember {
-        val dataSource = DefaultHttpDataSource.Factory()
+    // HTTP for the video stream; file/content for sidecar SRT in cache.
+    val mediaSourceFactory = remember(context) {
+        val httpFactory = DefaultHttpDataSource.Factory()
             .setDefaultRequestProperties(CdnPlayback.playbackRequestHeaders())
             .setAllowCrossProtocolRedirects(true)
-        DefaultMediaSourceFactory(dataSource)
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+        DefaultMediaSourceFactory(dataSourceFactory)
     }
 
     val player = remember(streamUrl, initialPositionMs) {
@@ -295,6 +312,11 @@ fun PlayerScreen(
     // whenever the player reports a new set of tracks.
     var subtitleTracks by remember { mutableStateOf(listOf<MediaTrack>()) }
     var audioTracks by remember { mutableStateOf(listOf<MediaTrack>()) }
+    var externalSubtitles by remember(streamUrl) { mutableStateOf(listOf<CachedExternalSubtitle>()) }
+    var pendingAttachNId by remember { mutableStateOf<String?>(null) }
+    var subtitleDownloadInProgress by remember { mutableStateOf(false) }
+    var subtitleDownloadError by remember { mutableStateOf<String?>(null) }
+    val subtitleAttachScope = rememberCoroutineScope()
     // Active subtitle cues, rewritten to force bottom-center placement.
     var subtitleCues by remember { mutableStateOf(emptyList<Cue>()) }
 
@@ -407,7 +429,9 @@ fun PlayerScreen(
     // them, Cancel (or Back) reverts to the snapshot taken on open.
     var subtitleSettings by remember { mutableStateOf(loadSubtitleSettings(context)) }
     var subtitlePanelVisible by remember { mutableStateOf(false) }
+    var onlineSubtitlePanelVisible by remember { mutableStateOf(false) }
     var subtitleSettingsBackup by remember { mutableStateOf<SubtitleSettings?>(null) }
+    val onlineSubtitleStrings = DefaultOnlineSubtitleSearchStrings
     val subtitleTypeface = remember {
         ResourcesCompat.getFont(context, R.font.vazirmatn_rd_regular)
     }
@@ -417,11 +441,12 @@ fun PlayerScreen(
 
     LaunchedEffect(
         controlsVisible, isPlaying, interaction,
-        speedMenuVisible, subtitleMenuVisible, audioMenuVisible, subtitlePanelVisible
+        speedMenuVisible, subtitleMenuVisible, audioMenuVisible, subtitlePanelVisible,
+        onlineSubtitlePanelVisible,
     ) {
         if (controlsVisible && isPlaying &&
             !speedMenuVisible && !subtitleMenuVisible && !audioMenuVisible &&
-            !subtitlePanelVisible
+            !subtitlePanelVisible && !onlineSubtitlePanelVisible
         ) {
             delay(ControlsHideDelayMs)
             controlsVisible = false
@@ -462,12 +487,30 @@ fun PlayerScreen(
         if (track == null) {
             builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         } else {
-            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            builder.setOverrideForType(
-                TrackSelectionOverride(track.group.mediaTrackGroup, track.trackIndex)
-            )
+            builder
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .addOverride(
+                    TrackSelectionOverride(
+                        track.group.mediaTrackGroup,
+                        listOf(track.trackIndex),
+                    ),
+                )
         }
         player.trackSelectionParameters = builder.build()
+    }
+
+    LaunchedEffect(subtitleTracks, pendingAttachNId) {
+        val nId = pendingAttachNId ?: return@LaunchedEffect
+        val track = subtitleTracks.find { it.trackId == nId }
+            ?: subtitleTracks.lastOrNull()
+        if (track != null) {
+            selectSubtitle(track)
+            pendingAttachNId = null
+            subtitleDownloadInProgress = false
+            onlineSubtitlePanelVisible = false
+            subtitleMenuVisible = false
+        }
     }
 
     // Applies an audio selection: null resets to Auto (the player picks),
@@ -512,14 +555,16 @@ fun PlayerScreen(
     var wasMenuOpen by remember { mutableStateOf(false) }
     var menuReturnFocus by remember { mutableStateOf<FocusRequester?>(null) }
     LaunchedEffect(
-        speedMenuVisible, subtitleMenuVisible, audioMenuVisible, subtitlePanelVisible
+        speedMenuVisible, subtitleMenuVisible, audioMenuVisible, subtitlePanelVisible,
+        onlineSubtitlePanelVisible,
     ) {
         val anyOpen = speedMenuVisible || subtitleMenuVisible || audioMenuVisible ||
-            subtitlePanelVisible
+            subtitlePanelVisible || onlineSubtitlePanelVisible
         if (anyOpen && !wasMenuOpen) {
             menuReturnFocus = when {
                 speedMenuVisible -> speedButtonFocus
                 audioMenuVisible -> audioButtonFocus
+                onlineSubtitlePanelVisible || subtitlePanelVisible -> subtitleButtonFocus
                 else -> subtitleButtonFocus
             }
         }
@@ -545,6 +590,7 @@ fun PlayerScreen(
     // overlay, then leave.
     BackHandler {
         when {
+            onlineSubtitlePanelVisible -> onlineSubtitlePanelVisible = false
             subtitlePanelVisible -> cancelSubtitlePanel()
             speedMenuVisible || subtitleMenuVisible || audioMenuVisible -> {
                 speedMenuVisible = false
@@ -668,7 +714,9 @@ fun PlayerScreen(
                     onRetry = {
                         errorKind = null
                         errorCodec = null
-                        player.setMediaItem(MediaItem.fromUri(streamUrl))
+                        player.setMediaItem(
+                            buildPlaybackMediaItem(streamUrl, externalSubtitles, pendingAttachNId),
+                        )
                         player.prepare()
                         player.playWhenReady = true
                     },
@@ -717,6 +765,59 @@ fun PlayerScreen(
                     subtitlePanelVisible = true
                     interaction++
                 },
+                subtitleSearch = subtitleSearch,
+                scraper = scraper,
+                onOpenOnlineSubtitleSearch = {
+                    subtitleMenuVisible = false
+                    onlineSubtitlePanelVisible = true
+                    interaction++
+                },
+                onlineSubtitlePanelVisible = onlineSubtitlePanelVisible,
+                onOnlineSubtitlePicked = { picked ->
+                    val nId = picked.nId?.takeIf { it.isNotBlank() }
+                    val engine = scraper
+                    if (nId == null || engine == null) {
+                        subtitleDownloadError = "Subtitle id is missing"
+                    } else {
+                        subtitleDownloadError = null
+                        subtitleDownloadInProgress = true
+                        subtitleAttachScope.launch {
+                            val outcome = runCatching {
+                                val srt = engine.downloadSubtitleSrt(nId).getOrThrow()
+                                val file = withContext(Dispatchers.IO) {
+                                    val dir = File(context.cacheDir, "subdl").apply { mkdirs() }
+                                    File(dir, "$nId.srt").apply {
+                                        writeText(normalizeDownloadedSrt(srt), Charsets.UTF_8)
+                                    }
+                                }
+                                val label = picked.menuLabel()
+                                val lang = picked.language?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+                                val updated = externalSubtitles.filter { it.nId != nId } +
+                                    CachedExternalSubtitle(nId, label, lang, file)
+                                externalSubtitles = updated
+                                val position = player.currentPosition
+                                val play = player.isPlaying
+                                pendingAttachNId = nId
+                                val item = buildPlaybackMediaItem(streamUrl, updated, nId)
+                                player.setMediaItem(item)
+                                player.prepare()
+                                player.seekTo(position)
+                                player.playWhenReady = play
+                            }
+                            if (outcome.isFailure) {
+                                subtitleDownloadInProgress = false
+                                pendingAttachNId = null
+                                subtitleDownloadError = outcome.exceptionOrNull()?.message
+                                    ?: "Subtitle download failed"
+                            }
+                            interaction++
+                        }
+                    }
+                    interaction++
+                },
+                subtitleDownloadInProgress = subtitleDownloadInProgress,
+                subtitleDownloadError = subtitleDownloadError,
+                onlineSubtitleStrings = onlineSubtitleStrings,
                 subtitleSettings = subtitleSettings,
                 subtitlePanelVisible = subtitlePanelVisible,
                 onSubtitleSettingsChange = { settings ->
@@ -818,6 +919,14 @@ private fun PlayerControls(
     onToggleSubtitleMenu: () -> Unit,
     onSubtitleSelect: (MediaTrack?) -> Unit,
     onOpenSubtitleSettings: () -> Unit,
+    subtitleSearch: com.mab.f2mbox.data.SubtitleSearchContext?,
+    scraper: com.mab.f2mbox.scraper.F2MScraper?,
+    onOpenOnlineSubtitleSearch: () -> Unit,
+    onlineSubtitlePanelVisible: Boolean,
+    onOnlineSubtitlePicked: (SubDlSubtitle) -> Unit,
+    subtitleDownloadInProgress: Boolean,
+    subtitleDownloadError: String?,
+    onlineSubtitleStrings: com.mab.f2mbox.ui.player.OnlineSubtitleSearchStrings,
     subtitleSettings: SubtitleSettings,
     subtitlePanelVisible: Boolean,
     onSubtitleSettingsChange: (SubtitleSettings) -> Unit,
@@ -899,25 +1008,50 @@ private fun PlayerControls(
                 )
             }
             if (subtitleMenuVisible) {
+                val showOnlineSearch = subtitleSearch != null && scraper != null
+                val offIndex = 0
+                val onlineIndex = if (showOnlineSearch) 1 else -1
+                val customizeIndex = if (showOnlineSearch) 2 else 1
+                val tracksStartIndex = customizeIndex + 1
                 val options = buildList {
                     add(stringResource(R.string.player_subtitles_off))
-                    subtitleTracks.forEach { add(it.label) }
+                    if (showOnlineSearch) {
+                        add(stringResource(R.string.player_subtitles_online))
+                    }
                     add(stringResource(R.string.player_subtitle_customize))
+                    subtitleTracks.forEach { add(it.label) }
                 }
                 val selected = subtitleTracks.indexOfFirst {
                     it.group.isTrackSelected(it.trackIndex)
                 }
                 ChoiceMenu(
                     options = options,
-                    selectedIndex = if (selected >= 0) selected + 1 else 0,
+                    selectedIndex = when {
+                        selected < 0 -> offIndex
+                        else -> tracksStartIndex + selected
+                    },
                     onSelect = { index ->
                         when {
-                            index == options.lastIndex -> onOpenSubtitleSettings()
-                            index == 0 -> onSubtitleSelect(null)
-                            else -> onSubtitleSelect(subtitleTracks[index - 1])
+                            index == offIndex -> onSubtitleSelect(null)
+                            onlineIndex >= 0 && index == onlineIndex -> onOpenOnlineSubtitleSearch()
+                            index == customizeIndex -> onOpenSubtitleSettings()
+                            index >= tracksStartIndex -> {
+                                onSubtitleSelect(subtitleTracks[index - tracksStartIndex])
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (onlineSubtitlePanelVisible && subtitleSearch != null && scraper != null) {
+                OnlineSubtitleSearchPanel(
+                    context = subtitleSearch,
+                    scraper = scraper,
+                    strings = onlineSubtitleStrings,
+                    onPicked = onOnlineSubtitlePicked,
+                    isDownloading = subtitleDownloadInProgress,
+                    downloadError = subtitleDownloadError,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             if (subtitlePanelVisible) {
@@ -999,8 +1133,7 @@ private fun PlayerControls(
                         color = Color.White
                     )
                 }
-                // Only offered when the video actually carries text tracks.
-                if (subtitleTracks.isNotEmpty()) {
+                if (subtitleTracks.isNotEmpty() || subtitleSearch != null) {
                     val subtitlesOn = subtitleTracks.any {
                         it.group.isTrackSelected(it.trackIndex)
                     }
@@ -1269,12 +1402,20 @@ private fun ChoiceMenu(
         mutableIntStateOf(selectedIndex.coerceIn(0, options.lastIndex))
     }
     val menuFocus = remember { FocusRequester() }
+    val scrollState = rememberScrollState()
+    val bringIntoViewRequesters = remember(options.size) {
+        List(options.size) { BringIntoViewRequester() }
+    }
     LaunchedEffect(Unit) {
         if (touch) return@LaunchedEffect
         while (!menuFocus.requestFocus()) delay(50)
     }
+    LaunchedEffect(highlighted) {
+        bringIntoViewRequesters.getOrNull(highlighted)?.bringIntoView()
+    }
     Row(
         modifier = modifier
+            .horizontalScroll(scrollState)
             .focusRequester(menuFocus)
             .focusable()
             .onKeyEvent { event ->
@@ -1308,6 +1449,7 @@ private fun ChoiceMenu(
             val isCurrent = index == selectedIndex
             Box(
                 modifier = Modifier
+                    .bringIntoViewRequester(bringIntoViewRequesters[index])
                     .clip(RoundedCornerShape(8.dp))
                     .background(
                         when {
@@ -1332,7 +1474,7 @@ private fun ChoiceMenu(
                     text = option,
                     style = MaterialTheme.typography.titleSmall,
                     color = Color.White,
-                    maxLines = 1
+                    maxLines = 2,
                 )
             }
         }
@@ -1733,14 +1875,67 @@ private fun SubtitleSlider(
     }
 }
 
+private data class CachedExternalSubtitle(
+    val nId: String,
+    val label: String,
+    val language: String?,
+    val file: File,
+)
+
+/** Drop BOM and ensure SubRip blocks end cleanly for the parser. */
+private fun normalizeDownloadedSrt(raw: String): String =
+    raw.removePrefix("\uFEFF").trimEnd() + "\n"
+
+private fun buildPlaybackMediaItem(
+    streamUrl: String,
+    externalSubtitles: List<CachedExternalSubtitle>,
+    selectNId: String?,
+): MediaItem {
+    val builder = MediaItem.Builder().setUri(streamUrl)
+    if (externalSubtitles.isNotEmpty()) {
+        val configurations = externalSubtitles.map { ext ->
+            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(ext.file))
+                .setId(ext.nId)
+                .setMimeType(MimeTypes.APPLICATION_SUBRIP)
+                .setLabel(ext.label)
+                .setLanguage(ext.language ?: "und")
+                .setSelectionFlags(
+                    if (ext.nId == selectNId) {
+                        C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_AUTOSELECT
+                    } else {
+                        0
+                    },
+                )
+                .build()
+        }
+        builder.setSubtitleConfigurations(configurations)
+    }
+    return builder.build()
+}
+
 /** One selectable embedded track (audio or subtitle text) in the video. */
-private class MediaTrack(val group: Tracks.Group, val trackIndex: Int, val label: String)/** Collects every supported embedded track of one type from a [Tracks] snapshot. */
+private class MediaTrack(
+    val group: Tracks.Group,
+    val trackIndex: Int,
+    val label: String,
+    val trackId: String? = null,
+)
+
+/** Collects every supported embedded track of one type from a [Tracks] snapshot. */
 private fun tracksOfType(tracks: Tracks, type: Int): List<MediaTrack> = buildList {
     tracks.groups.forEach { group ->
         if (group.type == type) {
             repeat(group.length) { i ->
                 if (group.isTrackSupported(i)) {
-                    add(MediaTrack(group, i, trackLabel(group.getTrackFormat(i), i)))
+                    val format = group.getTrackFormat(i)
+                    add(
+                        MediaTrack(
+                            group = group,
+                            trackIndex = i,
+                            label = trackLabel(format, i),
+                            trackId = format.id,
+                        ),
+                    )
                 }
             }
         }
@@ -1789,7 +1984,6 @@ private fun forceBottomCues(cues: List<Cue>): List<Cue> = cues.map { cue ->
         .setSize(Cue.DIMEN_UNSET)
         .setBitmapHeight(Cue.DIMEN_UNSET)
         .setVerticalType(Cue.TYPE_UNSET)
-        .setTextSize(Cue.DIMEN_UNSET, Cue.TYPE_UNSET)
         .build()
 }
 

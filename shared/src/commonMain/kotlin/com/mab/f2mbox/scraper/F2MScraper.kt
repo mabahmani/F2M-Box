@@ -1,5 +1,8 @@
 package com.mab.f2mbox.scraper
 
+import com.mab.f2mbox.data.SubtitleSearchContext
+import com.mab.f2mbox.subdl.SubDlClient
+import com.mab.f2mbox.subdl.SubDlSearchResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -29,6 +32,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 class F2MScraper(
     private val client: Film2MediaClient = Film2MediaClient(),
     private val resolver: BaseUrlResolver? = null,
+    private val subDlClient: SubDlClient = SubDlClient(),
 ) {
 
     // ------------------------------------------------------------------
@@ -77,6 +81,28 @@ class F2MScraper(
     suspend fun submitManualDomain(domain: String): Boolean =
         resolver?.submitManualDomain(domain)
             ?: false.also { ScraperLog.log("manual: no resolver — rejected") }
+
+    /**
+     * SubDL subtitle search for the file/season/episode the user is watching.
+     * Requires [BaseUrlResolver.subdlApiKey] from the remote config endpoint.
+     */
+    suspend fun searchSubtitles(
+        context: SubtitleSearchContext,
+        languages: List<String>,
+    ): Result<SubDlSearchResponse> = runCatching {
+        val apiKey = requireSubdlApiKey()
+        subDlClient.search(context, languages, apiKey)
+    }
+
+    /** Plain SRT bytes for one search hit (`n_id` from [SubDlSearchResponse]). */
+    suspend fun downloadSubtitleSrt(nId: String): Result<String> = runCatching {
+        val apiKey = requireSubdlApiKey()
+        subDlClient.downloadSrt(nId, apiKey)
+    }
+
+    private suspend fun requireSubdlApiKey(): String =
+        resolver?.subdlApiKey()?.takeIf { it.isNotBlank() }
+            ?: error("SubDL API key is not available")
 
     /**
      * Drops every cached page and the session's resolution result —

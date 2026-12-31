@@ -152,6 +152,8 @@ fun PlayerScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     subtitleUrl: String? = null,
+    subtitleSearch: com.mab.f2mbox.data.SubtitleSearchContext? = null,
+    scraper: com.mab.f2mbox.scraper.F2MScraper? = null,
     registerEsc: ((() -> Unit)?) -> Unit = {},
 ) {
     val discovery = remember { VlcDiscovery.findLibVlc() }

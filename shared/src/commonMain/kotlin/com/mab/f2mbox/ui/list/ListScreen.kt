@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mab.f2mbox.connect.describeConnectError
+import com.mab.f2mbox.navigation.PlayerLaunch
 import com.mab.f2mbox.data.PageCache
 import com.mab.f2mbox.data.remote.ListData
 import com.mab.f2mbox.data.remote.ScrapeResult
@@ -72,7 +73,7 @@ fun ListScreen(
     pageCache: PageCache,
     onNavigateBack: () -> Unit,
     onOpenUrl: (String) -> Unit = {},
-    onPlay: (url: String, title: String, contentKey: String) -> Unit = { _, _, _ -> },
+    onPlay: (PlayerLaunch) -> Unit = {},
     modifier: Modifier = Modifier,
     registerEsc: ((() -> Unit)?) -> Unit = {},
 ) {
