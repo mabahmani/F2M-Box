@@ -3,7 +3,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Android%20TV%20%7C%20Tablet%20%7C%20Desktop-green.svg)](https://developer.android.com/tv)
 [![Language](https://img.shields.io/badge/Language-Kotlin-blue.svg)](https://kotlinlang.org/)
 [![UI Toolkit](https://img.shields.io/badge/UI-Jetpack%20Compose%20%2F%20CMP-brightgreen.svg)](https://developer.android.com/jetpack/compose)
-[![Version](https://img.shields.io/badge/Release-v1.9-orange.svg)](https://github.com/mabahmani/F2M-Box/releases)
+[![Version](https://img.shields.io/badge/Release-v1.10-orange.svg)](https://github.com/mabahmani/F2M-Box/releases)
 
 **F2M Box** streams movies, series, trailers, and cast information through a **Kotlin Multiplatform** client: one shared scraper and UI core (`:shared`) powers the **Android TV / tablet** app (`:app`) and the **desktop** app (`:desktop`). The interface is **RTL** with **Vazirmatn** typography. **TV** builds use D-pad focus and Leanback-friendly controls; **touchscreen tablets** get tap, scroll, and swipe; **desktop** adds mouse, keyboard, and native scrollbars while keeping the same catalog flows.
 
@@ -15,6 +15,7 @@
 - 📱 **Tablet touch**: Touch is detected separately from TV (including touchscreen TVs in TV UI mode). Hero slider supports finger swipe; home uses a collapsible top menu; category chips preview genres on tap/hover.
 - 🖥️ **Desktop client**: Shared home, search, listings, detail, person, logs, and in-app playback with **libVLC**; **vertical and horizontal scrollbars** on lazy lists; ESC / Backspace / Delete for back; window fullscreen in the player.
 - 🎬 **Advanced media player**: **ExoPlayer (Media3)** on Android; **libVLC (vlcj)** on desktop—with subtitle styling, playback speed, audio/subtitle tracks (desktop subtitles via software decode; see below).
+- 💬 **Online subtitles (SubDL)**: Search and download **EN/FA** subtitles from the player on Android TV and desktop (API key from site bootstrap config).
 - 🔍 **Search & catalog**: Hero slider, section carousels, navigation genres, and detail pages with cast, downloads, and comments.
 - 🌐 **RTL & Persian support**: End-to-end RTL layout; LTR enclaves where needed (URLs, logs, hero slide controls).
 - 🔄 **Smart base URL resolver**: Dynamic domain resolution, HTML cache, and live scraper log feeds on connect/loading screens.
